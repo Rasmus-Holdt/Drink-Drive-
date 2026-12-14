@@ -13,6 +13,9 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
 create publication supabase_realtime;
 grant usage on schema public to authenticated;
+-- Supabase grants table privileges to the API roles when a table is created; the migrations then
+-- narrow them. Simulate that here (before the migrations) so column-level revokes are exercised.
+alter default privileges in schema public grant select, delete on tables to anon, authenticated;
 -- Minimal stand-in for Supabase Storage (buckets, objects, foldername()).
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
@@ -28,7 +31,6 @@ for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).
   try { await db.exec(readFileSync(new URL(file, migrationsDir), 'utf8')); }
   catch (e) { console.log(`MIGRATION ERROR in ${file}:`, e.message, e.where ?? '', e.position ?? ''); process.exit(1); }
 }
-await db.exec(`grant select, delete on all tables in schema public to authenticated; grant select on public.profiles to authenticated;`);
 const A='11111111-1111-1111-1111-111111111111', B='22222222-2222-2222-2222-222222222222', C='33333333-3333-3333-3333-333333333333', D='44444444-4444-4444-4444-444444444444';
 for (const [id,n] of [[A,'Alice'],[B,'Bob'],[C,'Cleo'],[D,'Dan']]) await q(`insert into auth.users values ($1, $2)`, [id, {display_name:n, avatar_color:'#5AC8FA'}]);
 const check = (cond, msg) => { console.log(cond ? 'ok  ' : 'FAIL', msg); if (!cond) failures++; };
@@ -106,6 +108,16 @@ await as(A, `insert into storage.objects (bucket_id, name) values ('avatars', $1
 await expectErr(A, `insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${B}/avatar-1.jpg`], 'row-level security');
 const st2 = (await as(B, 'select get_lobby_state($1) s', [lobby]))[0].s;
 check(st2.players.find(p=>p.userId===A).avatarPath === `${A}/avatar-1.jpg`, 'lobby state carries avatarPath');
+// profiles: only public columns are readable (premium_source would leak promo codes)
+await q(`update profiles set premium_source = 'promo:SECRET42' where id = $1`, [A]);
+const visible = await as(B, 'select id, display_name, avatar_color, avatar_path, is_premium from profiles where id = $1', [A]);
+check(visible.length === 1 && visible[0].display_name === 'Alice' && visible[0].is_premium === true, 'other players can still read public profile columns');
+await expectErr(B, 'select premium_source from profiles where id = $1', [A], 'permission denied');
+await expectErr(A, 'select premium_source from profiles where id = $1', [A], 'permission denied');
+await expectErr(B, 'select * from profiles', [], 'permission denied');
+await expectErr(B, 'select created_at from profiles', [], 'permission denied');
+await as(A, 'update profiles set display_name = $1 where id = $2', ['Alice', A]);
+check(true, 'owner can still update own profile (needs SELECT on id)');
 // rate limiting
 const hits = [];
 for (let i = 0; i < 3; i++) hits.push((await as(A, `select consume_rate_limit('places', 2, 60) ok`))[0].ok);
