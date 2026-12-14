@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { Field } from '@/components/Field';
 import { Screen } from '@/components/Screen';
@@ -13,6 +13,10 @@ import { DEV_PROMO_CODE } from '@/lib/backend/dev';
 import { billing } from '@/lib/billing';
 import { useSession } from '@/lib/hooks/session';
 import { colors, fonts, radius, space } from '@/lib/theme';
+
+// App Store / Google Play rules: digital upgrades in the native apps go through store billing only,
+// so the promo-code field exists on web alone.
+const PROMO_CODES_ENABLED = Platform.OS === 'web';
 
 const FEATURES: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; free: boolean }[] = [
   { icon: 'people', title: 'Lobbies & multiplayer', body: 'Create, invite, live leaderboard', free: true },
@@ -157,7 +161,7 @@ export default function Premium() {
         The full game is free forever. Premium adds extras — it never gates playing with friends.
       </T>
 
-      {!active && (
+      {!active && PROMO_CODES_ENABLED && (
         <>
           <SectionLabel>Have a code?</SectionLabel>
           <Row gap={space.sm} style={{ alignItems: 'flex-start' }}>
@@ -178,12 +182,19 @@ export default function Premium() {
             </View>
             <Button label="Redeem" size="md" variant="secondary" onPress={redeem} loading={busy === 'promo'} disabled={promo.trim().length < 3} />
           </Row>
+        </>
+      )}
+
+      {!active && (
+        <>
           {!config.devMode && (
             <>
               <T variant="small" color={colors.textFaint} style={{ marginTop: space.lg }}>
                 {billing.available
                   ? 'Subscriptions are billed through the App Store or Google Play and can be cancelled anytime in your store settings.'
-                  : 'Premium is bought in the iOS or Android app. You can still redeem a code here.'}
+                  : PROMO_CODES_ENABLED
+                    ? 'Premium is bought in the iOS or Android app. You can still redeem a code here.'
+                    : 'In-app purchases are not set up in this build yet.'}
               </T>
               {billing.available && (
                 <Button
