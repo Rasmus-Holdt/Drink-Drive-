@@ -1,0 +1,117 @@
+// Runs the Supabase migration in an in-process Postgres (PGlite) with a stubbed auth schema and
+// exercises every RPC + RLS path as different users. Run: npm run test:db
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'fs';
+const db = new PGlite();
+const q = (s, p) => db.query(s, p);
+let failures = 0;
+await db.exec(`
+create role anon; create role authenticated; create role service_role;
+create schema auth;
+create table auth.users (id uuid primary key, raw_user_meta_data jsonb default '{}');
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;
+create publication supabase_realtime;
+grant usage on schema public to authenticated;
+-- Minimal stand-in for Supabase Storage (buckets, objects, foldername()).
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$
+  select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+grant usage on schema storage to authenticated;
+grant select, insert, update, delete on storage.objects to authenticated;
+`);
+const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
+for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort()) {
+  try { await db.exec(readFileSync(new URL(file, migrationsDir), 'utf8')); }
+  catch (e) { console.log(`MIGRATION ERROR in ${file}:`, e.message, e.where ?? '', e.position ?? ''); process.exit(1); }
+}
+await db.exec(`grant select, delete on all tables in schema public to authenticated; grant select on public.profiles to authenticated;`);
+const A='11111111-1111-1111-1111-111111111111', B='22222222-2222-2222-2222-222222222222', C='33333333-3333-3333-3333-333333333333', D='44444444-4444-4444-4444-444444444444';
+for (const [id,n] of [[A,'Alice'],[B,'Bob'],[C,'Cleo'],[D,'Dan']]) await q(`insert into auth.users values ($1, $2)`, [id, {display_name:n, avatar_color:'#5AC8FA'}]);
+const check = (cond, msg) => { console.log(cond ? 'ok  ' : 'FAIL', msg); if (!cond) failures++; };
+async function as(uid, sql, params) {
+  await db.exec(`set test.uid = '${uid}'; set role authenticated;`);
+  try { return (await q(sql, params)).rows; } finally { await db.exec('reset role'); }
+}
+async function expectErr(uid, sql, params, code) {
+  try { await as(uid, sql, params); console.log('FAIL expected', code); failures++; } catch (e) { if (e.message.includes(code)) console.log(`ok error ${code}`); else { console.log(`FAIL got ${e.message}`); failures++; } }
+}
+const lobby = (await as(A, 'select create_lobby() as id'))[0].id;
+const code = (await q('select code from lobbies where id=$1',[lobby])).rows[0].code;
+console.log('lobby', lobby, code);
+await expectErr(B, 'select join_lobby($1)', ['ABC'], 'INVALID_CODE');
+await expectErr(B, 'select join_lobby($1)', ['ZZZZZZ'], 'LOBBY_NOT_FOUND');
+await as(B, 'select join_lobby($1)', [code.toLowerCase()]);
+await as(C, 'select join_lobby($1)', [code]);
+console.log('B sees lobby rows:', (await as(B, 'select count(*) from lobbies'))[0].count);
+await expectErr(B, 'select kick_player($1,$2)', [lobby, C], 'NOT_HOST');
+await as(A, 'select kick_player($1,$2)', [lobby, C]);
+await expectErr(C, 'select get_lobby_state($1)', [lobby], 'NOT_MEMBER');
+console.log('C sees lobby rows after kick:', (await as(C, 'select count(*) from lobbies'))[0].count);
+await expectErr(C, 'select join_lobby($1)', [code], 'BANNED');
+check(Number((await as(C, 'select count(*) c from lobby_bans'))[0].c) === 0, 'bans are invisible to clients (RLS, no policies)');
+// direct write attempts
+await expectErr(B, 'update profiles set is_premium = true where id = $1', [B], 'permission denied');
+// settings: non-premium strips options & caps holes
+await as(A, 'select update_settings($1,$2)', [lobby, {holes:12, difficulty:'easy', start:{lat:55.67,lng:12.57,label:'Nyhavn'}, walkRadius:'compact', venueMix:'bars', minRating:4, options:{scoreCap:true, challenges:true, mulligans:true, hazards:true, gameName:'X'}}]);
+console.log('settings (free):', JSON.stringify((await q('select settings from lobbies where id=$1',[lobby])).rows[0].settings));
+await q('update profiles set is_premium = true where id=$1',[A]);
+await as(A, 'select update_settings($1,$2)', [lobby, {holes:4, difficulty:'easy', start:{lat:55.67,lng:12.57,label:'Nyhavn'}, walkRadius:'compact', venueMix:'bars', minRating:4, options:{scoreCap:true, challenges:true, mulligans:true, hazards:true, gameName:'Stag do'}}]);
+console.log('settings (premium):', JSON.stringify((await q('select settings from lobbies where id=$1',[lobby])).rows[0].settings.options));
+await expectErr(A, 'select start_game($1)', [lobby], 'ROUTE_INCOMPLETE');
+const venue = n => ({placeId:'p'+n, name:'V'+n, lat:55.67, lng:12.57, address:'a', rating:4.5, ratingCount:10, primaryType:'bar', mapsUri:null, source:'google'});
+// Easy = most sips per drink: par 2 is a Hard par and is rejected on an Easy course.
+await expectErr(A, 'select set_route($1,$2,$3)', [lobby, JSON.stringify([1,2,3,4].map(n=>({number:n, par:2, venue:venue(n), challenge:'c', leg:null}))), '[]'], 'INVALID_STATE');
+await as(A, 'select set_route($1,$2,$3)', [lobby, JSON.stringify([1,2,3,4].map(n=>({number:n, par:n%2?4:5, venue:venue(n), challenge:'c', leg:null}))), JSON.stringify([venue(9)])]);
+await expectErr(B, 'select submit_score($1,1,$2,3,0,false,null)', [lobby, B], 'INVALID_STATE');
+await as(A, 'select start_game($1)', [lobby]);
+await expectErr(D, 'select join_lobby($1)', [code], 'GAME_IN_PROGRESS');
+await as(B, 'select submit_score($1,1,$2,3,1,true,true)', [lobby, B]);
+await expectErr(B, 'select submit_score($1,1,$2,3,0,false,null)', [lobby, A], 'NOT_HOST');
+await as(A, 'select submit_score($1,1,$2,2,0,false,false)', [lobby, A]);
+await as(A, 'select submit_score($1,1,$2,4,0,true,true)', [lobby, B]); // host edits B, mulligan same hole ok
+await expectErr(B, 'select submit_score($1,2,$2,3,0,false,null)', [lobby, B], 'INVALID_STATE');
+for (let i=0;i<4;i++) await as(A, 'select advance_hole($1)', [lobby]);
+await expectErr(B, 'select submit_score($1,2,$2,3,0,true,null)', [lobby, B], 'INVALID_STATE');
+const st = (await as(B, 'select get_lobby_state($1) s', [lobby]))[0].s;
+console.log('status', st.lobby.status, 'premium', st.lobby.premium, 'players', st.players.map(p=>p.displayName), 'scores', JSON.stringify(st.scores.map(s=>[s.userId.slice(0,1), s.strokes, s.penalties, s.mulligan, s.challengeDone])));
+const hist = await as(B, 'select list_history() h').then(r=>r[0].h);
+console.log('history B', JSON.stringify(hist));
+// Hole 1: A 2 sips, challenge failed (easy: 0) → 2. B 4 sips −1 challenge −1 mulligan → 2. Holes 2–4
+// unscored → cap (par+2) each, +6. Both +4 / 22 total → tied first; Alice wins the name tie-break.
+check(hist[0].myToPar === 4 && hist[0].myRank === 1 && hist[0].winnerName === 'Alice', 'history applies challenges, mulligans and the missing-hole rule');
+const re = (await as(A, 'select rematch($1) id', [lobby]))[0].id;
+console.log('rematch members', (await q('select count(*) from lobby_players where lobby_id=$1',[re])).rows[0].count);
+await as(A, 'select leave_lobby($1)', [re]);
+console.log('rematch host now', (await q('select host_id=$2 as b from lobbies where id=$1',[re,B])).rows[0].b);
+await as(B, 'select leave_lobby($1)', [re]);
+console.log('rematch deleted', (await q('select count(*) from lobbies where id=$1',[re])).rows[0].count === 0);
+// mulligan twice in a game
+const l2 = (await as(A, 'select create_lobby() as id'))[0].id;
+await as(A, 'select update_settings($1,$2)', [l2, {holes:3, difficulty:'hard', options:{mulligans:true}}]);
+await expectErr(A, 'select set_route($1,$2,$3)', [l2, JSON.stringify([1,2,3].map(n=>({number:n, par:5, venue:venue(n), challenge:null, leg:null}))), '[]'], 'INVALID_STATE');
+await as(A, 'select set_route($1,$2,$3)', [l2, JSON.stringify([1,2,3].map(n=>({number:n, par:2, venue:venue(n), challenge:null, leg:null}))), '[]']);
+await as(A, 'select start_game($1)', [l2]); await as(A, 'select advance_hole($1)', [l2]);
+await as(A, 'select submit_score($1,1,$2,5,0,true,null)', [l2, A]);
+await expectErr(A, 'select submit_score($1,2,$2,5,0,true,null)', [l2, A], 'MULLIGAN_USED');
+// profile pictures: own folder only, never an outside URL
+await as(A, 'update profiles set avatar_path = $1 where id = $2', [`${A}/avatar-1.jpg`, A]);
+check((await q('select avatar_path from profiles where id=$1',[A])).rows[0].avatar_path === `${A}/avatar-1.jpg`, 'owner sets avatar_path');
+await expectErr(A, 'update profiles set avatar_path = $1 where id = $2', [`${B}/avatar-1.jpg`, A], 'check constraint');
+await expectErr(A, 'update profiles set avatar_path = $1 where id = $2', ['https://example.com/x.jpg', A], 'check constraint');
+await as(A, `insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${A}/avatar-1.jpg`]);
+await expectErr(A, `insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [`${B}/avatar-1.jpg`], 'row-level security');
+const st2 = (await as(B, 'select get_lobby_state($1) s', [lobby]))[0].s;
+check(st2.players.find(p=>p.userId===A).avatarPath === `${A}/avatar-1.jpg`, 'lobby state carries avatarPath');
+// rate limiting
+const hits = [];
+for (let i = 0; i < 3; i++) hits.push((await as(A, `select consume_rate_limit('places', 2, 60) ok`))[0].ok);
+check(JSON.stringify(hits) === '[true,true,false]', `rate limit allows 2 then blocks (${hits})`);
+check((await as(B, `select consume_rate_limit('places', 2, 60) ok`))[0].ok === true, 'rate limits are per user');
+check(Number((await as(A, 'select count(*) c from rate_limits'))[0].c) === 0, 'rate-limit counters are invisible to clients');
+await expectErr(A, `insert into rate_limits (user_id, bucket, window_start) values ($1, 'places', now())`, [A], 'permission denied');
+console.log(failures ? `${failures} FAILED` : 'all db checks passed');
+process.exit(failures ? 1 : 0);

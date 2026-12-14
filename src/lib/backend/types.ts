@@ -1,0 +1,143 @@
+import type {
+  GameSettings,
+  HistoryItem,
+  LatLng,
+  LobbyState,
+  Profile,
+  RouteLeg,
+  ScoreInput,
+  StartArea,
+  Venue,
+  VenueMix,
+} from '../types';
+
+export type BackendMode = 'supabase' | 'dev';
+
+export interface VenueSearch extends LatLng {
+  radius: number;
+  mix: VenueMix;
+  minRating: number;
+}
+
+/** Codes thrown by the backend so the UI can show friendly messages. */
+export type BackendErrorCode =
+  | 'LOBBY_NOT_FOUND'
+  | 'LOBBY_FULL'
+  | 'BANNED'
+  | 'GAME_IN_PROGRESS'
+  | 'GAME_FINISHED'
+  | 'NOT_MEMBER'
+  | 'NOT_HOST'
+  | 'INVALID_CODE'
+  | 'INVALID_STATE'
+  | 'ROUTE_INCOMPLETE'
+  | 'PREMIUM_REQUIRED'
+  | 'BILLING_UNAVAILABLE'
+  | 'INVALID_PROMO'
+  | 'MAPS_UNAVAILABLE'
+  | 'RATE_LIMITED'
+  | 'IMAGE_TOO_LARGE'
+  | 'PURCHASE_CANCELLED'
+  | 'NETWORK'
+  | 'UNKNOWN';
+
+export class BackendError extends Error {
+  constructor(
+    public code: BackendErrorCode,
+    message?: string,
+  ) {
+    super(message ?? friendlyMessage(code));
+  }
+}
+
+export function friendlyMessage(code: BackendErrorCode): string {
+  switch (code) {
+    case 'LOBBY_NOT_FOUND':
+      return "No lobby with that code. Double-check it with your host.";
+    case 'LOBBY_FULL':
+      return 'That lobby is full (16 players max).';
+    case 'BANNED':
+      return 'The host removed you from this lobby, so you can’t rejoin it.';
+    case 'RATE_LIMITED':
+      return 'Too many requests. Wait a minute and try again.';
+    case 'IMAGE_TOO_LARGE':
+      return 'That picture is too large. Try another one.';
+    case 'GAME_IN_PROGRESS':
+      return 'That game has already teed off. Ask the host to start a rematch.';
+    case 'GAME_FINISHED':
+      return 'That game is already finished.';
+    case 'NOT_MEMBER':
+      return "You're not in this lobby anymore.";
+    case 'NOT_HOST':
+      return 'Only the host can do that.';
+    case 'INVALID_CODE':
+      return 'Lobby codes are 6 characters — letters and numbers.';
+    case 'INVALID_STATE':
+      return 'The game moved on — refreshing.';
+    case 'ROUTE_INCOMPLETE':
+      return 'Generate and confirm a route before teeing off.';
+    case 'PREMIUM_REQUIRED':
+      return 'That feature needs the host to have Premium.';
+    case 'BILLING_UNAVAILABLE':
+      return 'In-app purchases are not configured for this build yet.';
+    case 'PURCHASE_CANCELLED':
+      return 'Purchase cancelled.';
+    case 'INVALID_PROMO':
+      return "That code isn't valid.";
+    case 'MAPS_UNAVAILABLE':
+      return 'Venue search is unavailable right now. Try again in a moment.';
+    case 'NETWORK':
+      return 'Connection problem. Check your signal and try again.';
+    default:
+      return 'Something went wrong. Try again.';
+  }
+}
+
+export interface HoleInput {
+  number: number;
+  par: number;
+  venue: Venue;
+  challenge: string | null;
+  leg: RouteLeg | null;
+}
+
+export interface Backend {
+  mode: BackendMode;
+
+  // Auth & profile
+  getProfile(): Promise<Profile | null>;
+  signIn(displayName: string, avatarColor: string): Promise<Profile>;
+  updateProfile(patch: { displayName?: string; avatarColor?: string }): Promise<Profile>;
+  /** Sets the profile picture from a square JPEG (base64, no data: prefix). */
+  setAvatar(jpegBase64: string): Promise<Profile>;
+  removeAvatar(): Promise<Profile>;
+  linkEmail(email: string): Promise<void>;
+  signOut(): Promise<void>;
+  onAuthChange(cb: () => void): () => void;
+
+  // Lobby lifecycle
+  createLobby(): Promise<string>;
+  joinLobby(code: string): Promise<string>;
+  leaveLobby(lobbyId: string): Promise<void>;
+  kickPlayer(lobbyId: string, userId: string): Promise<void>;
+  getLobbyState(lobbyId: string): Promise<LobbyState>;
+  subscribeLobby(lobbyId: string, onChange: () => void): () => void;
+  updateSettings(lobbyId: string, settings: GameSettings): Promise<void>;
+  setRoute(lobbyId: string, holes: HoleInput[], alternates: Venue[]): Promise<void>;
+  clearRoute(lobbyId: string): Promise<void>;
+  startGame(lobbyId: string): Promise<void>;
+  submitScore(lobbyId: string, holeNumber: number, userId: string, input: ScoreInput): Promise<void>;
+  advanceHole(lobbyId: string): Promise<void>;
+  rematch(lobbyId: string): Promise<string>;
+  listHistory(): Promise<HistoryItem[]>;
+
+  // Maps (proxied server-side in production)
+  searchVenues(params: VenueSearch): Promise<Venue[]>;
+  searchStartArea(query: string, near?: LatLng): Promise<StartArea[]>;
+  walkingRoute(points: LatLng[]): Promise<RouteLeg[]>;
+
+  // Premium
+  purchasePremium(): Promise<Profile>;
+  restorePurchases(): Promise<Profile>;
+  redeemPromo(code: string): Promise<Profile>;
+}

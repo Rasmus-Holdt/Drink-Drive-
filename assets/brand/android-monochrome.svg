@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD25A"/>
+      <stop offset="1" stop-color="#FF8A1F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.46" r="0.6">
+      <stop offset="0" stop-color="#C6FF3D" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#C6FF3D" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#C6FF3D" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g transform="translate(97.3 103.3) scale(0.62)">
+  <path d="M126 86 L382 396" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" fill="none"/>
+  <path d="M126 86 L382 396" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <path d="M96 50 L170 140" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" fill="none"/>
+  <path d="M366 392 L392 384 C420 374 468 376 490 398 C508 416 506 452 484 466 C470 474 430 476 398 472 C374 470 358 456 358 432 C358 416 360 402 366 392 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M164 200 L348 200 L326 438 Q324 460 302 460 L210 460 Q188 460 186 438 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M150 214 C134 186 160 158 190 170 C194 140 236 130 256 154 C276 130 320 138 324 168 C352 158 380 184 362 214 C366 226 356 236 346 236 L346 252 C346 270 322 270 322 252 L322 238 L216 238 L216 266 C216 286 190 286 190 266 L190 238 L168 238 C154 238 146 226 150 214 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="12" stroke-linejoin="round"/>
+  <circle cx="256" cy="112" r="42" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="12"/>
+  </g>
+</svg>

@@ -1,0 +1,71 @@
+import type { ExpoConfig } from 'expo/config';
+
+// Native Google Maps SDK keys are *client* keys by Google's design: restrict them
+// to this app's bundle id / package name in Google Cloud Console. The server key used
+// for Places + Routes lives only in Supabase Edge Function secrets.
+const iosMapsKey = process.env.GOOGLE_MAPS_IOS_KEY;
+const androidMapsKey = process.env.GOOGLE_MAPS_ANDROID_KEY;
+
+const config: ExpoConfig = {
+  name: 'Drink & Drive?',
+  slug: 'drink-and-drive',
+  version: '1.0.0',
+  orientation: 'portrait',
+  icon: './assets/images/icon.png',
+  scheme: 'drinkdrive',
+  userInterfaceStyle: 'dark',
+  backgroundColor: '#07080A',
+  ios: {
+    bundleIdentifier: 'app.drinkdrive.game',
+    config: iosMapsKey ? { googleMapsApiKey: iosMapsKey } : undefined,
+    infoPlist: {
+      NSLocationWhenInUseUsageDescription:
+        'Drink & Drive? uses your location to find venues near your starting point and plan a walking route.',
+    },
+  },
+  android: {
+    package: 'app.drinkdrive.game',
+    adaptiveIcon: {
+      backgroundColor: '#07080A',
+      foregroundImage: './assets/images/android-icon-foreground.png',
+      backgroundImage: './assets/images/android-icon-background.png',
+      monochromeImage: './assets/images/android-icon-monochrome.png',
+    },
+    config: androidMapsKey ? { googleMaps: { apiKey: androidMapsKey } } : undefined,
+    permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
+    predictiveBackGestureEnabled: false,
+  },
+  web: {
+    output: 'single',
+    favicon: './assets/images/favicon.png',
+  },
+  plugins: [
+    'expo-router',
+    'expo-font',
+    [
+      'expo-splash-screen',
+      { backgroundColor: '#07080A', image: './assets/images/splash-icon.png', imageWidth: 220 },
+    ],
+    [
+      'expo-image-picker',
+      {
+        photosPermission: 'Drink & Drive? lets you pick a photo from your library to use as your profile picture.',
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission:
+          'Drink & Drive? uses your location to find venues near your starting point and plan a walking route.',
+      },
+    ],
+  ],
+  extra: {
+    nativeGoogleMaps: Boolean(iosMapsKey || androidMapsKey),
+  },
+  experiments: { typedRoutes: true, reactCompiler: true },
+};
+
+export default config;

@@ -1,0 +1,494 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Celebration, celebrationFor, type CelebrationEvent } from '@/components/Celebration';
+import { LobbyGate } from '@/components/LobbyGate';
+import { GameMap } from '@/components/map/GameMap';
+import { DevModeTag } from '@/components/Screen';
+import { Leaderboard, Scorecard } from '@/components/Scoreboard';
+import { ScorePad } from '@/components/ScorePad';
+import { useToast } from '@/components/Toast';
+import { Avatar, Button, GlowBackdrop, haptic, IconButton, Pill, Row, SectionLabel, T } from '@/components/ui';
+import { backend } from '@/lib/backend';
+import { config } from '@/lib/config';
+import { confirm } from '@/lib/confirm';
+import { challengeStakes } from '@/lib/game/challenges';
+import { formatDistance, formatWalk } from '@/lib/game/route';
+import { computeStandings, formatToPar, holeIsComplete, netScore, scoreName } from '@/lib/game/scoring';
+import { useSession } from '@/lib/hooks/session';
+import { useLobby } from '@/lib/hooks/useLobby';
+import { lastLobby } from '@/lib/lastLobby';
+import { openWalkingDirections, venueTypeLabel } from '@/lib/maps';
+import { colors, fonts, radius, space } from '@/lib/theme';
+import type { LobbyState, ScoreInput } from '@/lib/types';
+
+type Tab = 'play' | 'map' | 'board';
+
+export default function GameScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { state, error, reload } = useLobby(id);
+  useEffect(() => {
+    if (id) lastLobby.set(id);
+  }, [id]);
+  return (
+    <LobbyGate state={state} error={error} phase="game">
+      {(s) => <Game state={s} reload={reload} />}
+    </LobbyGate>
+  );
+}
+
+function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
+  const insets = useSafeAreaInsets();
+  const { profile } = useSession();
+  const toast = useToast();
+  const { lobby, players, holes, scores } = state;
+  const settings = lobby.settings;
+  const isHost = profile?.id === lobby.hostId;
+  const [tab, setTab] = useState<Tab>('play');
+  const [scoringHole, setScoringHole] = useState(lobby.currentHole);
+  const [target, setTarget] = useState<string>(profile?.id ?? '');
+  const [advancing, setAdvancing] = useState(false);
+  const [party, setParty] = useState<CelebrationEvent[]>([]);
+
+  // Follow the host when they move to the next hole.
+  const prevHole = useRef(lobby.currentHole);
+  useEffect(() => {
+    if (lobby.currentHole !== prevHole.current) {
+      prevHole.current = lobby.currentHole;
+      setScoringHole(lobby.currentHole);
+      setTarget(profile?.id ?? '');
+      haptic('success');
+      toast(`On to hole ${lobby.currentHole}!`, { icon: 'flag', tone: 'success' });
+    }
+  }, [lobby.currentHole, profile?.id, toast]);
+
+  // Announce scores as they land: birdies and better get a celebration, the rest a toast.
+  const seen = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    const map = new Map(scores.map((s) => [`${s.holeNumber}:${s.userId}`, s.updatedAt]));
+    const celebrations: CelebrationEvent[] = [];
+    if (seen.current) {
+      for (const s of scores) {
+        const key = `${s.holeNumber}:${s.userId}`;
+        if (seen.current.get(key) === s.updatedAt) continue;
+        const p = players.find((x) => x.userId === s.userId);
+        const hole = holes.find((h) => h.number === s.holeNumber);
+        if (!p || !hole) continue;
+        const r = netScore(s, hole, settings);
+        // Birdie or better gets the full-screen treatment, for everyone (you included).
+        if (celebrationFor(r.toPar)) {
+          const ev = { key: `${key}:${s.updatedAt}`, player: p, toPar: r.toPar, hole: hole.number, isMe: p.userId === profile?.id };
+          celebrations.push(ev);
+          continue;
+        }
+        if (s.enteredBy !== profile?.id) {
+          toast(`${p.userId === profile?.id ? 'Host scored you' : p.displayName}: ${scoreName(r.toPar, s.strokes)} on ${hole.number}`, {
+            icon: 'golf',
+            tone: r.toPar < 0 ? 'success' : 'default',
+          });
+        }
+      }
+    }
+    seen.current = map;
+    if (!celebrations.length) return;
+    // Queue from a callback (not the effect body) so the overlay starts on the next frame.
+    // Not cancelled on cleanup: these scores are already marked seen, so dropping them would lose them.
+    setTimeout(() => setParty((q) => [...q, ...celebrations.filter((e) => !q.some((x) => x.key === e.key))].slice(-3)), 0);
+  }, [scores, players, holes, settings, profile?.id, toast]);
+
+  const standings = useMemo(() => computeStandings(players, holes, scores, settings), [players, holes, scores, settings]);
+  const current = holes.find((h) => h.number === lobby.currentHole)!;
+  const next = holes.find((h) => h.number === lobby.currentHole + 1);
+  const scoreHole = holes.find((h) => h.number === scoringHole) ?? current;
+  const me = standings.find((s) => s.player.userId === profile?.id);
+  const targetPlayer = players.find((p) => p.userId === target) ?? players.find((p) => p.userId === profile?.id)!;
+  const existing = scores.find((s) => s.holeNumber === scoreHole.number && s.userId === targetPlayer?.userId);
+  const mulliganAvailable = !scores.some((s) => s.userId === targetPlayer?.userId && s.mulligan && s.holeNumber !== scoreHole.number);
+  const scoredNow = players.filter((p) => scores.some((s) => s.holeNumber === lobby.currentHole && s.userId === p.userId));
+  const complete = holeIsComplete(lobby.currentHole, players, scores);
+  const lastHole = lobby.currentHole >= holes.length;
+
+  const submit = (input: ScoreInput) => backend.submitScore(lobby.id, scoreHole.number, targetPlayer.userId, input).then(reload);
+
+  const advance = async () => {
+    if (!complete) {
+      const missing = players.filter((p) => !scoredNow.includes(p)).map((p) => p.displayName);
+      const ok = await confirm(
+        `${missing.length} still to score`,
+        `${missing.join(', ')} ${missing.length === 1 ? "hasn't" : "haven't"} scored hole ${lobby.currentHole}. They can still add it later. Continue?`,
+        lastHole ? 'Finish game' : 'Next hole',
+      );
+      if (!ok) return;
+    } else if (lastHole && !(await confirm('Finish the game?', 'Final results will be shown to everyone.', 'Finish'))) {
+      return;
+    }
+    setAdvancing(true);
+    try {
+      await backend.advanceHole(lobby.id);
+      reload();
+    } catch (e) {
+      toast((e as Error).message, { tone: 'error' });
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <GlowBackdrop intensity={0.8} />
+      {/* Scoreboard header */}
+      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <IconButton icon="home-outline" label="Home" onPress={() => router.replace('/')} size={40} />
+          <Row gap={6}>
+            {config.devMode && <DevModeTag />}
+            {lobby.premium && <Pill label="PREMIUM" tone="lime" icon="sparkles" />}
+            <Pill label={`LIVE · ${lobby.code}`} tone="solid" />
+          </Row>
+        </Row>
+        <Row style={{ justifyContent: 'space-between', marginTop: space.md, alignItems: 'flex-end' }}>
+          <View>
+            <T variant="label" color={colors.lime}>
+              {settings.options.gameName ?? 'Hole'}
+            </T>
+            <Row gap={6} style={{ alignItems: 'baseline' }}>
+              <T style={styles.holeBig}>{String(lobby.currentHole).padStart(2, '0')}</T>
+              <T style={styles.holeOf}>/ {String(holes.length).padStart(2, '0')}</T>
+            </Row>
+          </View>
+          <Row gap={space.lg}>
+            <HeaderStat label="Par" value={String(current.par)} />
+            <HeaderStat
+              label="You"
+              value={me && me.thru ? formatToPar(me.toPar) : '–'}
+              color={me && me.thru ? (me.toPar < 0 ? colors.lime : me.toPar > 0 ? colors.amber : colors.text) : colors.textFaint}
+            />
+            <HeaderStat label="Pos" value={me && me.thru ? `${me.tied ? 'T' : ''}${me.rank}` : '–'} />
+          </Row>
+        </Row>
+        <View style={styles.progress}>
+          {holes.map((h) => (
+            <View
+              key={h.number}
+              style={[
+                styles.progressSeg,
+                h.number < lobby.currentHole && { backgroundColor: colors.limeSoft },
+                h.number === lobby.currentHole && { backgroundColor: colors.lime },
+              ]}
+            />
+          ))}
+        </View>
+        <View style={styles.tabs}>
+          {(
+            [
+              ['play', 'Play', 'golf'],
+              ['map', 'Map', 'map'],
+              ['board', 'Board', 'podium'],
+            ] as const
+          ).map(([key, label, icon]) => (
+            <Pressable
+              key={key}
+              onPress={() => {
+                haptic();
+                setTab(key);
+              }}
+              style={[styles.tab, tab === key && styles.tabActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === key }}
+              testID={`tab-${key}`}
+            >
+              <Ionicons name={icon} size={15} color={tab === key ? colors.onLime : colors.textMuted} />
+              <T variant="bodyStrong" color={tab === key ? colors.onLime : colors.textMuted} style={{ fontSize: 14 }}>
+                {label}
+              </T>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ padding: space.xl, paddingBottom: insets.bottom + 120 }} showsVerticalScrollIndicator={false}>
+        {tab === 'play' && (
+          <>
+            {/* Current venue */}
+            <View style={styles.venueCard}>
+              <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <T variant="label">Now at</T>
+                  <T variant="title" numberOfLines={2}>
+                    {current.venue.name}
+                  </T>
+                  <T variant="small" numberOfLines={1}>
+                    {venueTypeLabel(current.venue.primaryType)}
+                    {current.venue.rating ? ` · ★ ${current.venue.rating.toFixed(1)}` : ''}
+                    {current.venue.address ? ` · ${current.venue.address}` : ''}
+                  </T>
+                </View>
+                {current.venue.source === 'sample' && <Pill label="SAMPLE" tone="amber" />}
+              </Row>
+              <Row gap={space.sm} style={{ marginTop: space.md }}>
+                <Button
+                  label="Directions"
+                  icon="navigate"
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => openWalkingDirections(current.venue, holes[lobby.currentHole - 2]?.venue ?? settings.start)}
+                />
+                <Button label="Course map" icon="map-outline" size="sm" variant="ghost" onPress={() => setTab('map')} />
+              </Row>
+              {current.challenge && settings.options.challenges && (
+                <View style={styles.challenge}>
+                  <Row gap={6}>
+                    <Ionicons name="flash" size={14} color={colors.lime} />
+                    <T variant="label" color={colors.lime}>
+                      Hole {current.number} challenge
+                    </T>
+                  </Row>
+                  <T variant="heading" style={{ marginTop: 4 }}>
+                    {current.challenge}
+                  </T>
+                  <T variant="small" style={{ marginTop: 2 }}>
+                    {challengeStakes(settings.difficulty)}
+                  </T>
+                </View>
+              )}
+            </View>
+
+            {/* Score entry */}
+            <SectionLabel>Score</SectionLabel>
+            <View style={styles.panel}>
+              {lobby.currentHole > 1 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: space.md }}>
+                  {holes
+                    .filter((h) => h.number <= lobby.currentHole)
+                    .map((h) => (
+                      <Pressable
+                        key={h.number}
+                        onPress={() => setScoringHole(h.number)}
+                        style={[styles.holeChip, scoringHole === h.number && styles.holeChipActive]}
+                        accessibilityLabel={`Score hole ${h.number}`}
+                      >
+                        <T variant="small" color={scoringHole === h.number ? colors.onLime : colors.textMuted} style={{ fontFamily: fonts.bodyBold }}>
+                          H{h.number}
+                        </T>
+                      </Pressable>
+                    ))}
+                </ScrollView>
+              )}
+              {isHost && players.length > 1 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, marginBottom: space.md }}>
+                  {players.map((p) => {
+                    const done = scores.some((s) => s.holeNumber === scoreHole.number && s.userId === p.userId);
+                    const selected = targetPlayer.userId === p.userId;
+                    return (
+                      <Pressable
+                        key={p.userId}
+                        onPress={() => setTarget(p.userId)}
+                        style={[styles.playerChip, selected && { borderColor: colors.lime }]}
+                        accessibilityLabel={`Enter score for ${p.displayName}`}
+                      >
+                        <Avatar name={p.displayName} color={p.avatarColor} uri={p.avatarUrl} size={24} />
+                        <T variant="small" color={selected ? colors.text : colors.textMuted} style={{ fontFamily: fonts.bodySemi }}>
+                          {p.userId === profile?.id ? 'You' : p.displayName.split(' ')[0]}
+                        </T>
+                        {done && <Ionicons name="checkmark-circle" size={14} color={colors.lime} />}
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
+              {targetPlayer && (
+                <ScorePad
+                  key={`${scoreHole.number}:${targetPlayer.userId}:${existing?.updatedAt ?? 'new'}`}
+                  hole={scoreHole}
+                  settings={settings}
+                  existing={existing}
+                  mulliganAvailable={mulliganAvailable}
+                  onSubmit={submit}
+                  playerLabel={`Hole ${scoreHole.number} · par ${scoreHole.par} · ${targetPlayer.userId === profile?.id ? 'you' : targetPlayer.displayName}`}
+                />
+              )}
+            </View>
+
+            {/* Hole status */}
+            <SectionLabel right={<T variant="small">{scoredNow.length} / {players.length} scored</T>}>{`Hole ${lobby.currentHole}`}</SectionLabel>
+            <Row gap={space.sm} style={{ flexWrap: 'wrap' }}>
+              {players.map((p) => {
+                const s = scores.find((x) => x.holeNumber === lobby.currentHole && x.userId === p.userId);
+                const r = s ? netScore(s, current, settings) : null;
+                return (
+                  <View key={p.userId} style={[styles.statusChip, r && { borderColor: 'rgba(198,255,61,0.35)' }]}>
+                    <Avatar name={p.displayName} color={p.avatarColor} uri={p.avatarUrl} size={22} />
+                    <T variant="small" color={colors.text} numberOfLines={1} style={{ maxWidth: 90 }}>
+                      {p.displayName}
+                    </T>
+                    <T style={{ fontFamily: fonts.mono, fontSize: 13, color: r ? colors.lime : colors.textFaint }}>{r ? r.net : '…'}</T>
+                  </View>
+                );
+              })}
+            </Row>
+
+            <SectionLabel>Live leaderboard</SectionLabel>
+            <Leaderboard standings={standings} meId={profile?.id} totalHoles={holes.length} compact limit={4} />
+            {players.length > 4 && <Button label="Full board" variant="ghost" size="sm" onPress={() => setTab('board')} style={{ alignSelf: 'center', marginTop: space.sm }} />}
+
+            {next && (
+              <View style={styles.next}>
+                <T variant="label">Up next · hole {next.number} · par {next.par}</T>
+                <T variant="heading" numberOfLines={1}>
+                  {next.venue.name}
+                </T>
+                {next.leg && (
+                  <T variant="small">
+                    {next.leg.source === 'estimate' ? '≈ ' : ''}
+                    {formatWalk(next.leg.durationSeconds)} · {formatDistance(next.leg.distanceMeters)}
+                  </T>
+                )}
+              </View>
+            )}
+          </>
+        )}
+
+        {tab === 'map' && (
+          <>
+            <GameMap start={settings.start} holes={holes} currentHole={lobby.currentHole} height={360} />
+            <View style={{ marginTop: space.lg, gap: space.sm }}>
+              {holes.map((h) => {
+                const status = h.number < lobby.currentHole ? 'done' : h.number === lobby.currentHole ? 'now' : 'todo';
+                return (
+                  <Row key={h.number} style={[styles.courseRow, status === 'now' && { borderColor: colors.lime }]} gap={space.md}>
+                    <View style={[styles.courseNum, status === 'now' && { backgroundColor: colors.lime }, status === 'done' && { borderColor: colors.textFaint }]}>
+                      {status === 'done' ? (
+                        <Ionicons name="checkmark" size={16} color={colors.textMuted} />
+                      ) : (
+                        <T style={{ fontFamily: fonts.mono, fontSize: 14, color: status === 'now' ? colors.onLime : colors.text }}>{h.number}</T>
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <T variant="bodyStrong" numberOfLines={1} color={status === 'done' ? colors.textMuted : colors.text}>
+                        {h.venue.name}
+                      </T>
+                      <T variant="small">
+                        Par {h.par}
+                        {h.leg ? ` · ${h.leg.source === 'estimate' ? '≈ ' : ''}${formatWalk(h.leg.durationSeconds)}` : ''}
+                      </T>
+                    </View>
+                    <IconButton icon="navigate" label={`Directions to ${h.venue.name}`} size={36} onPress={() => openWalkingDirections(h.venue)} />
+                  </Row>
+                );
+              })}
+            </View>
+          </>
+        )}
+
+        {tab === 'board' && (
+          <>
+            <Leaderboard standings={standings} meId={profile?.id} totalHoles={holes.length} />
+            <SectionLabel>Scorecard</SectionLabel>
+            <Scorecard standings={standings} holes={holes} currentHole={lobby.currentHole} />
+            <T variant="small" color={colors.textFaint} style={{ marginTop: space.md }}>
+              Lime circle = under par · amber box = over par. Lowest total relative to par wins.
+            </T>
+          </>
+        )}
+
+        <View style={styles.safety}>
+          <Ionicons name="walk" size={16} color={colors.textMuted} />
+          <T variant="small" style={{ flex: 1 }}>
+            Walk between venues — never drive. Any drink counts; water breaks are always par for the course.
+          </T>
+        </View>
+      </ScrollView>
+
+      {/* Host action bar */}
+      <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
+        {isHost ? (
+          <Button
+            label={lastHole ? 'Finish game' : `Next hole → ${lobby.currentHole + 1}`}
+            icon={lastHole ? 'trophy' : 'arrow-forward'}
+            variant={complete ? 'primary' : 'secondary'}
+            onPress={advance}
+            loading={advancing}
+            testID="advance-hole"
+          />
+        ) : (
+          <Row gap={space.sm} style={{ height: 58, justifyContent: 'center' }}>
+            <Ionicons name={complete ? 'hourglass-outline' : 'golf-outline'} size={18} color={colors.lime} />
+            <T variant="bodyStrong">
+              {complete ? `Everyone's in — waiting for the host to ${lastHole ? 'finish' : 'move on'}` : `Waiting for ${players.length - scoredNow.length} more score${players.length - scoredNow.length === 1 ? '' : 's'}`}
+            </T>
+          </Row>
+        )}
+      </View>
+      {party[0] && (
+        <Celebration key={party[0].key} event={party[0]} onDone={() => setParty((q) => q.slice(1))} />
+      )}
+    </View>
+  );
+}
+
+function HeaderStat({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+  return (
+    <View style={{ alignItems: 'center', minWidth: 40 }}>
+      <T variant="label">{label}</T>
+      <T style={{ fontFamily: fonts.mono, fontSize: 24, color, lineHeight: 30 }}>{value}</T>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { paddingHorizontal: space.xl, paddingBottom: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  holeBig: { fontFamily: fonts.display, fontSize: 54, lineHeight: 58, color: colors.text, letterSpacing: -2 },
+  holeOf: { fontFamily: fonts.mono, fontSize: 18, color: colors.textFaint },
+  progress: { flexDirection: 'row', gap: 4, marginTop: space.md },
+  progressSeg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.surface3 },
+  tabs: { flexDirection: 'row', gap: 6, marginTop: space.md, padding: 4, borderRadius: radius.pill, backgroundColor: colors.surface },
+  tab: { flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  tabActive: { backgroundColor: colors.lime },
+  venueCard: { padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  challenge: { marginTop: space.lg, padding: space.md, borderRadius: radius.md, backgroundColor: '#12160B', borderWidth: 1, borderColor: 'rgba(198,255,61,0.3)' },
+  panel: { padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  holeChip: { paddingHorizontal: 12, height: 30, borderRadius: radius.pill, backgroundColor: colors.surface2, justifyContent: 'center' },
+  holeChipActive: { backgroundColor: colors.lime },
+  playerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 4,
+    paddingRight: 10,
+    height: 34,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+  },
+  statusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 4,
+    paddingRight: 10,
+    height: 32,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  next: { marginTop: space.xl, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.borderStrong, gap: 3 },
+  courseRow: { padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  courseNum: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, borderColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  safety: { flexDirection: 'row', gap: space.sm, marginTop: space.xxl, alignItems: 'center' },
+  actionBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: space.xl,
+    paddingTop: space.md,
+    backgroundColor: 'rgba(7,8,10,0.97)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+});
