@@ -63,7 +63,8 @@ const config: ExpoConfig = {
     ],
   ],
   extra: {
-    nativeGoogleMaps: Boolean(iosMapsKey || androidMapsKey),
+    googleMapsIos: Boolean(iosMapsKey),
+    googleMapsAndroid: Boolean(androidMapsKey),
   },
   experiments: { typedRoutes: true, reactCompiler: true },
 };

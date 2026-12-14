@@ -6,6 +6,7 @@ import { decodePolyline } from '@/lib/game/route';
 import { colors, fonts, radius } from '@/lib/theme';
 import type { LatLng } from '@/lib/types';
 import { T } from '../ui';
+import { GoogleMapsAttribution } from './GoogleMapsAttribution';
 import type { GameMapProps } from './types';
 
 /**
@@ -153,6 +154,11 @@ export function MapFallback({ start, holes, currentHole, height = 260, onSelectH
           ROUTE SCHEMATIC
         </T>
       </View>
+      {holes.some((h) => h.venue.source === 'google') || holes.some((h) => h.leg?.source === 'google') ? (
+        <View style={styles.attribution} pointerEvents="none">
+          <GoogleMapsAttribution />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -166,6 +172,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D0F12',
   },
   empty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  attribution: { position: 'absolute', right: 10, bottom: 8, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: 'rgba(7,8,10,0.8)' },
   tag: {
     position: 'absolute',
     right: 10,

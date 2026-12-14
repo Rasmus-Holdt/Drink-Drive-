@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Field } from '@/components/Field';
 import { LobbyGate } from '@/components/LobbyGate';
 import { GameMap } from '@/components/map/GameMap';
+import { GoogleMapsAttribution } from '@/components/map/GoogleMapsAttribution';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Banner, Button, Card, Pill, Row, SectionLabel, T } from '@/components/ui';
@@ -281,6 +282,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
                   </T>
                 </Pressable>
               ))}
+              {areas.length > 0 && !config.devMode && <GoogleMapsAttribution style={{ marginTop: space.xs }} />}
             </View>
           )}
           {start && (
@@ -347,6 +349,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
                 busy={busy === 'replacing'}
               />
             ))}
+            {holes.some((h) => h.venue.source === 'google') && <GoogleMapsAttribution />}
           </View>
           {isHost && (
             <T variant="small" color={colors.textFaint} style={{ marginTop: space.lg }}>
@@ -426,7 +429,7 @@ function HoleRow({
                   label={`${hole.leg.source === 'estimate' ? '≈ ' : ''}${formatWalk(hole.leg.durationSeconds)} · ${formatDistance(hole.leg.distanceMeters)}`}
                 />
               )}
-              {v.source === 'sample' ? <Pill label="SAMPLE" tone="amber" /> : <Pill label="Google Places" icon="logo-google" />}
+              {v.source === 'sample' ? <Pill label="SAMPLE" tone="amber" /> : null}
             </Row>
             {hole.challenge && (
               <T variant="small" color={colors.lime} style={{ marginTop: 4 }}>
