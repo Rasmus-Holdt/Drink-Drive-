@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Chips, OptionCards, Stepper, ToggleRow } from '@/components/controls';
+import { OptionCards, Stepper, ToggleRow } from '@/components/controls';
 import { Field } from '@/components/Field';
 import { LobbyGate } from '@/components/LobbyGate';
 import { Screen } from '@/components/Screen';
@@ -15,7 +15,6 @@ import {
   DIFFICULTY_INFO,
   FREE_MAX_HOLES,
   MIN_HOLES,
-  MIN_RATING_OPTIONS,
   PREMIUM_MAX_HOLES,
   sanitizeSettings,
   VENUE_MIX_INFO,
@@ -36,7 +35,7 @@ export default function SettingsScreen() {
   );
 }
 
-const COURSE_KEYS = ['holes', 'difficulty', 'walkRadius', 'venueMix', 'minRating'] as const;
+const COURSE_KEYS = ['holes', 'difficulty', 'walkRadius', 'venueMix'] as const;
 
 function SettingsForm({ state }: { state: LobbyState }) {
   const { profile } = useSession();
@@ -141,14 +140,6 @@ function SettingsForm({ state }: { state: LobbyState }) {
           detail: VENUE_MIX_INFO[m].detail,
           icon: m === 'bars' ? 'beer-outline' : m === 'mixed' ? 'shuffle' : 'cafe-outline',
         }))}
-      />
-      <T variant="small" style={{ marginBottom: space.sm, marginTop: space.lg }}>
-        Minimum Google rating
-      </T>
-      <Chips<number>
-        value={draft.minRating}
-        onChange={(v) => set('minRating', v)}
-        options={MIN_RATING_OPTIONS.map((r) => ({ value: r, label: r === 0 ? 'Any' : `${r}★+` }))}
       />
 
       <SectionLabel>4 · Optional rules</SectionLabel>

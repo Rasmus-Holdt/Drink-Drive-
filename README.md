@@ -134,6 +134,16 @@ Also check:
 - *Secure email change* only matters for accounts that already have an email; guests have none, so they get a single code.
 - New accounts are never created by email sign-in (`shouldCreateUser: false`). An unknown email gets "No account uses that email".
 
+### Google Maps content rules
+
+The Google Cloud project bills to an EEA address, so the EEA Google Maps Platform terms apply (migration `20261215020000_google_maps_content.sql`, `src/lib/venues.ts`):
+
+- **Stored:** only the Google place ID (forever) and coordinates (start point, venues, walking paths) for at most 30 days. `set_route` strips everything else server-side; `purge_expired_geo()` runs daily via `pg_cron` and deletes coordinates after 29 days. Check in the dashboard (Integrations → Cron) that the job `purge-expired-google-coordinates` exists.
+- **Not stored:** names, addresses, types, Maps links, Routes distance/duration. Walking distance and time are measured along the stored path by the app.
+- **Live names:** only the host's phone fetches venue names (`places` action `details`, Place Details Pro), kept in memory. Other players see "Venue 3" and use Directions.
+- **Never names with a map:** the map shows numbered pins only. The route screen switches between "Holes" (names) and "Map"; the game shows names on the Play tab and the map on the Map tab.
+- **No ratings:** Nearby Search requests no rating fields, so it bills as Nearby Search Pro; the minimum-rating setting is gone.
+
 ### Privacy policy and terms
 
 Drafts live in `src/lib/legal.ts` and render at `/privacy` and `/terms` (in the app and on web). Fill in the placeholders at the top of that file (owner, contact email, Supabase region); until then the pages show a "Draft" banner. Have the texts reviewed before release. The web build is a single-page app, so the host must serve `index.html` for `/privacy` and `/terms`; those URLs go into App Store Connect and Google Play Console.

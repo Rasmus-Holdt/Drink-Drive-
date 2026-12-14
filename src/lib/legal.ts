@@ -44,7 +44,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         'Email address — only if you add one to keep your account or sign in on another device. We use it to send one-time sign-in codes, never for marketing.',
         'Profile: the display name and colour you choose, and a profile picture if you add one.',
         'Games: lobbies you create or join, the route, your scores, and who entered a score. Players in the same lobby see each other’s names, pictures and scores.',
-        'Location: only when you tap "Use my location" while planning a route, and only with your permission. The position is used to find nearby venues and is saved as the starting point of that game. We do not track your location in the background.',
+        'Location: only when you tap "Use my location" while planning a route, and only with your permission. The position is used to find nearby venues and is saved as the starting point of that game for at most 30 days. We do not track your location in the background.',
         'Purchases: if you buy Premium, the App Store or Google Play handles payment. We receive the purchase status (not your card details) through RevenueCat.',
         'Technical data: our servers record IP addresses, request times and errors in short-lived logs, and we count requests per user to stop abuse (rate limiting).',
       ],
@@ -68,7 +68,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       heading: 'Services that process data for us',
       bullets: [
         `Supabase (database, sign-in, file storage, server functions). Data is stored in ${LEGAL.supabaseRegion}. Supabase sends the sign-in code emails.`,
-        'Google Maps Platform (Places API, Routes API). When you plan a route, our server sends Google the start point, search text and venue locations — not your name, email or user id. Venue names, addresses, ratings and map links come from Google. Google’s privacy policy: policies.google.com/privacy.',
+        'Google Maps Platform (Places API, Routes API). When you plan a route, our server sends Google the start point, search text, venue locations and place IDs — not your name, email or user id. Venue names, addresses and map links come from Google; we show them but do not store them. Google’s privacy policy: policies.google.com/privacy.',
         'Google Maps map tiles: where the app shows a Google map, the Google Maps SDK on your phone loads map tiles directly from Google, which sees your IP address and the area shown.',
         'RevenueCat (purchase status). Linked to your random user id. Apple and Google process the payment itself under their own privacy policies.',
       ],
@@ -81,6 +81,7 @@ export const PRIVACY_POLICY: LegalDocument = {
       bullets: [
         'Account, profile and game history: until you delete your account.',
         'When you delete your account we delete your profile, email, profile pictures, your scores and your RevenueCat customer record straight away. Games you hosted are handed to another player so their history stays; your name disappears from them.',
+        'Locations (start point, venue coordinates and walking paths): deleted automatically after at most 30 days. The game, its scores and Google’s place IDs stay in your history.',
         'Server logs and rate-limit counters: kept for a short period only.',
       ],
     },

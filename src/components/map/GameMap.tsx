@@ -5,6 +5,7 @@ import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { config } from '@/lib/config';
 import { decodePolyline } from '@/lib/game/route';
 import { colors, fonts, radius } from '@/lib/theme';
+import { hasCoords } from '@/lib/venueStorage';
 import type { LatLng } from '@/lib/types';
 import { MapFallback } from './MapFallback';
 import type { GameMapProps } from './types';
@@ -16,8 +17,10 @@ const hasGoogleMap = Platform.OS === 'ios' ? config.googleMapsIos : Platform.OS 
 
 const toCoord = (p: LatLng) => ({ latitude: p.lat, longitude: p.lng });
 
-export function GameMap({ start, holes, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
+export function GameMap({ start, holes: allHoles, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
   const ref = useRef<MapView>(null);
+  // Coordinates are deleted after 30 days (Google terms); such holes can't be drawn.
+  const holes = useMemo(() => allHoles.filter((h) => hasCoords(h.venue)), [allHoles]);
 
   const points = useMemo(() => [...(start ? [start] : []), ...holes.map((h) => h.venue)], [start, holes]);
 
@@ -95,7 +98,7 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
               key={h.venue.placeId}
               coordinate={toCoord(h.venue)}
               anchor={{ x: 0.5, y: 0.5 }}
-              title={`Hole ${h.number} · ${h.venue.name}`}
+              title={`Hole ${h.number}`}
               description={`Par ${h.par}`}
               onPress={() => onSelectHole?.(h.number)}
               tracksViewChanges={false}

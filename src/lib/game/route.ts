@@ -48,10 +48,10 @@ export function twoOpt<T extends LatLng>(start: LatLng, seq: T[]): T[] {
   return best;
 }
 
-export interface PlannedRoute {
-  venues: Venue[];
+export interface PlannedRoute<V extends Venue = Venue> {
+  venues: V[];
   /** Venues that were found but not used — offered as replacements. */
-  alternates: Venue[];
+  alternates: V[];
   totalMeters: number;
   /** Legs longer than the walk-radius preference. */
   longLegs: number;
@@ -64,18 +64,18 @@ export interface PlannedRoute {
  * with the nearest unused venue (preferring legs within `maxLegMeters`), then polish the order
  * with 2-opt. The shortest resulting path wins.
  */
-export function planRoute(start: LatLng, candidates: Venue[], count: number, maxLegMeters: number): PlannedRoute {
+export function planRoute<V extends Venue>(start: LatLng, candidates: V[], count: number, maxLegMeters: number): PlannedRoute<V> {
   const unique = dedupe(candidates);
   if (unique.length < count) {
     throw new Error(`Only ${unique.length} suitable venues found — need ${count}. Try a wider walk radius or fewer holes.`);
   }
 
   const firstStops = [...unique].sort((a, b) => haversine(start, a) - haversine(start, b)).slice(0, 6);
-  let best: Venue[] | null = null;
+  let best: V[] | null = null;
   let bestLen = Infinity;
 
   for (const first of firstStops) {
-    const chosen: Venue[] = [first];
+    const chosen: V[] = [first];
     const pool = unique.filter((v) => v !== first);
     while (chosen.length < count) {
       const last = chosen[chosen.length - 1];
@@ -108,12 +108,25 @@ export function planRoute(start: LatLng, candidates: Venue[], count: number, max
   };
 }
 
-function dedupe(venues: Venue[]): Venue[] {
+function dedupe<V extends Venue>(venues: V[]): V[] {
   const seen = new Set<string>();
   return venues.filter((v) => (seen.has(v.placeId) ? false : (seen.add(v.placeId), true)));
 }
 
 /** Straight-line walking estimate — used only in dev mode, always labelled as an estimate. */
+/** Distance and walking time measured along a Google walking path (we don't store Google's own). */
+export function legFromPolyline(polyline: string): RouteLeg {
+  const path = decodePolyline(polyline);
+  let meters = 0;
+  for (let i = 1; i < path.length; i++) meters += haversine(path[i - 1], path[i]);
+  return {
+    distanceMeters: Math.round(meters),
+    durationSeconds: Math.round(meters / WALK_SPEED),
+    polyline,
+    source: 'google',
+  };
+}
+
 export function estimateLeg(a: LatLng, b: LatLng): RouteLeg {
   const meters = haversine(a, b) * DETOUR_FACTOR;
   return {

@@ -31,28 +31,38 @@ export interface GameSettings {
   start: StartArea | null;
   walkRadius: WalkRadius;
   venueMix: VenueMix;
-  minRating: number; // 0 = any
   options: GameOptions;
 }
 
+/**
+ * A venue as the database keeps it. Google Maps Platform terms allow storing only the place ID
+ * (indefinitely) and its coordinates (at most 30 days — then the server deletes lat/lng, so very
+ * old games may lack them). Names and other details are fetched live as VenueInfo.
+ */
 export interface Venue extends LatLng {
   placeId: string;
-  name: string;
-  address: string;
-  rating: number | null;
-  ratingCount: number | null;
-  primaryType: string | null;
-  mapsUri: string | null;
-  /** 'google' = live Google Places result. 'sample' = dev-mode sample data. */
+  /** 'google' = Google Places result. 'sample' = dev-mode sample data. */
   source: 'google' | 'sample';
 }
 
+/** Display details of a venue: fetched live, kept in memory only, never stored. */
+export interface VenueInfo {
+  name: string;
+  address: string;
+  primaryType: string | null;
+  mapsUri: string | null;
+}
+
+/** A search result as the host sees it while planning (in memory only). */
+export type VenueResult = Venue & VenueInfo;
+
 export interface RouteLeg {
+  /** Derived from the polyline (or straight line) by the app, never stored from Google. */
   distanceMeters: number;
   durationSeconds: number;
-  /** Encoded polyline (Google format). Null when only an estimate is available. */
+  /** Encoded polyline (Google format) = coordinates, kept at most 30 days. Null for an estimate. */
   polyline: string | null;
-  /** 'google' = Routes API walking route. 'estimate' = straight-line estimate (dev mode). */
+  /** 'google' = Routes API walking path. 'estimate' = straight-line estimate (dev mode). */
   source: 'google' | 'estimate';
 }
 

@@ -1,6 +1,8 @@
-// Google Routes API proxy — walking directions through an ordered list of stops.
+// Google Routes API proxy — walking paths through an ordered list of stops.
 //   POST { points: [{lat,lng}, ...] }  (start first, then each venue in order, max 26)
-//   → { legs: [{ distanceMeters, durationSeconds, polyline, source: 'google' }] }
+//   → { legs: [{ polyline, source: 'google' }] }
+// Only the path (coordinates) is requested: the app may keep coordinates for up to 30 days but no
+// other Routes content, so it measures distance and walking time along the path itself.
 import { corsHeaders, error, isFiniteCoord, json, serverKey } from '../_shared/http.ts';
 import { rateLimit } from '../_shared/limits.ts';
 
@@ -32,7 +34,7 @@ Deno.serve(async (req) => {
     headers: {
       'Content-Type': 'application/json',
       'X-Goog-Api-Key': key,
-      'X-Goog-FieldMask': 'routes.legs.distanceMeters,routes.legs.duration,routes.legs.polyline.encodedPolyline',
+      'X-Goog-FieldMask': 'routes.legs.polyline.encodedPolyline',
     },
     body: JSON.stringify({
       origin: wp(points[0]),
@@ -48,11 +50,11 @@ Deno.serve(async (req) => {
   }
   const data = await res.json();
   const legs = (data.routes?.[0]?.legs ?? []).map((l: Record<string, any>) => ({
-    distanceMeters: l.distanceMeters ?? 0,
-    durationSeconds: parseInt(String(l.duration ?? '0s').replace('s', ''), 10) || 0,
     polyline: l.polyline?.encodedPolyline ?? null,
     source: 'google',
   }));
-  if (legs.length !== points.length - 1) return error('MAPS_UNAVAILABLE', 502, 'no walking route');
+  if (legs.length !== points.length - 1 || legs.some((l: { polyline: string | null }) => !l.polyline)) {
+    return error('MAPS_UNAVAILABLE', 502, 'no walking route');
+  }
   return json({ legs });
 });

@@ -27,8 +27,11 @@ import type {
   ScoreInput,
   StartArea,
   Venue,
+  VenueInfo,
+  VenueResult,
 } from '../types';
 import { computeStandings } from '../game/scoring';
+import { storableHole, storableVenue } from '../venueStorage';
 import { BackendError, type Backend, type HoleInput, type VenueSearch } from './types';
 
 const DB_KEY = 'dd-dev-db-v1';
@@ -70,6 +73,8 @@ interface DevDb {
   bans?: { lobbyId: string; userId: string }[];
   holes: Record<string, Hole[]>;
   scores: (Score & { lobbyId: string })[];
+  /** Names of generated sample venues (our own data, so storing them is fine). */
+  sampleVenueInfo?: Record<string, VenueInfo>;
 }
 
 const emptyDb = (): DevDb => ({ profiles: {}, lobbies: {}, players: [], holes: {}, scores: [] });
@@ -139,17 +144,15 @@ const TYPES: Record<string, string[]> = {
   alcohol_free: ['cafe', 'coffee_shop', 'tea_house'],
 };
 
-function sampleVenues(params: VenueSearch): Venue[] {
+function sampleVenues(params: VenueSearch): VenueResult[] {
   const rand = mulberry32(hashString(`${params.lat.toFixed(3)}:${params.lng.toFixed(3)}:${params.mix}`));
   const types = TYPES[params.mix] ?? TYPES.mixed;
-  const out: Venue[] = [];
+  const out: VenueResult[] = [];
   for (let i = 0; i < 26; i++) {
     const dist = params.radius * Math.sqrt(rand()) * 0.95;
     const angle = rand() * Math.PI * 2;
     const lat = params.lat + (dist * Math.cos(angle)) / 111320;
     const lng = params.lng + (dist * Math.sin(angle)) / (111320 * Math.cos((params.lat * Math.PI) / 180));
-    const rating = Math.round((3.2 + rand() * 1.7) * 10) / 10;
-    if (params.minRating && rating < params.minRating) continue;
     const name = `${NAME_A[Math.floor(rand() * NAME_A.length)]} ${NAME_B[Math.floor(rand() * NAME_B.length)]}`;
     out.push({
       placeId: `sample-${hashString(`${lat}${lng}${i}`).toString(36)}`,
@@ -157,8 +160,6 @@ function sampleVenues(params: VenueSearch): Venue[] {
       address: 'Sample venue — not a real place',
       lat,
       lng,
-      rating,
-      ratingCount: Math.floor(20 + rand() * 900),
       primaryType: types[Math.floor(rand() * types.length)],
       mapsUri: null,
       source: 'sample',
@@ -472,7 +473,7 @@ export class DevBackend implements Backend {
       const l = this.requireHost(db, lobbyId, uid);
       if (l.status !== 'waiting' && l.status !== 'routing') throw new BackendError('INVALID_STATE');
       const clean = sanitizeSettings(settings, this.premium(db, lobbyId));
-      const courseKeys = ['holes', 'difficulty', 'start', 'walkRadius', 'venueMix', 'minRating'] as const;
+      const courseKeys = ['holes', 'difficulty', 'start', 'walkRadius', 'venueMix'] as const;
       const courseChanged =
         courseKeys.some((k) => JSON.stringify(clean[k]) !== JSON.stringify(l.settings[k])) ||
         clean.options.challenges !== l.settings.options.challenges;
@@ -497,12 +498,13 @@ export class DevBackend implements Backend {
           throw new BackendError('INVALID_STATE');
         }
       }
-      db.holes[lobbyId] = holes.map((h) => ({
+      // Same rule as the server: store place ID + coordinates only (names live in sampleVenueInfo).
+      db.holes[lobbyId] = holes.map(storableHole).map((h) => ({
         ...clone(h),
         challenge: l.settings.options.challenges ? h.challenge : null,
       }));
       l.status = 'routing';
-      l.candidates = clone(alternates);
+      l.candidates = alternates.map(storableVenue);
       this.emit(lobbyId);
     });
   }
@@ -640,9 +642,26 @@ export class DevBackend implements Backend {
   }
 
   // ── Maps (sample data) ──
-  async searchVenues(params: VenueSearch): Promise<Venue[]> {
+  async searchVenues(params: VenueSearch): Promise<VenueResult[]> {
     await new Promise((r) => setTimeout(r, 350));
-    return sampleVenues(params);
+    const results = sampleVenues(params);
+    const db = await loadDb();
+    db.sampleVenueInfo = { ...db.sampleVenueInfo };
+    for (const r of results) db.sampleVenueInfo[r.placeId] = { name: r.name, address: r.address, primaryType: r.primaryType, mapsUri: r.mapsUri };
+    await saveDb(db);
+    return results;
+  }
+
+  async venueInfo(lobbyId: string, placeIds: string[]): Promise<Record<string, VenueInfo>> {
+    const db = await loadDb();
+    const uid = await getSessionUser();
+    if (!uid || db.lobbies[lobbyId]?.hostId !== uid) throw new BackendError('NOT_HOST');
+    const out: Record<string, VenueInfo> = {};
+    for (const id of placeIds) {
+      const info = db.sampleVenueInfo?.[id];
+      if (info) out[id] = info;
+    }
+    return out;
   }
 
   async searchStartArea(query: string, near?: LatLng): Promise<StartArea[]> {

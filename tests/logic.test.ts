@@ -1,5 +1,6 @@
 import { generatePars, expectedPar } from '../src/lib/game/par';
-import { planRoute, haversine, decodePolyline } from '../src/lib/game/route';
+import { planRoute, haversine, decodePolyline, legFromPolyline } from '../src/lib/game/route';
+import { storableHole, withLegMetrics } from '../src/lib/venueStorage';
 import { computeStandings, netScore } from '../src/lib/game/scoring';
 import { DEFAULT_SETTINGS } from '../src/lib/game/rules';
 import { computeAwards } from '../src/lib/game/awards';
@@ -63,4 +64,14 @@ ok(introLine({...offer, intro:{price:0, priceString:'0,00 kr.', period:'P1W', cy
 ok(introLine({...offer, intro:{price:9, priceString:'9,00 kr.', period:'P1M', cycles:3}})==='9,00 kr. per month for the first 3 months, then 29,00 kr. / month', 'paid intro offer over several periods');
 ok(introLine({...offer, intro:{price:5, priceString:'5,00 kr.', period:'P1M', cycles:1}})==='5,00 kr. per month for the first month, then 29,00 kr. / month', 'paid intro offer for one period');
 ok(priceLine({ priceString: '99,00 kr.', period: null, intro: null })==='99,00 kr.', 'one-time purchase shows just the price');
+// Google Maps content: what may be stored
+const stored = storableHole({ number:1, par:3, challenge:null,
+  venue: { placeId:'p1', lat:55.6, lng:12.5, source:'google', name:'Bar', address:'x', primaryType:'bar', mapsUri:'u' } as never,
+  leg: { distanceMeters: 999, durationSeconds: 999, polyline: '_p~iF~ps|U_ulLnnqC', source: 'google' } });
+ok(JSON.stringify(Object.keys(stored.venue).sort())==='["lat","lng","placeId","source"]', 'stored venue = place ID + coordinates only');
+ok(JSON.stringify(stored.leg)==='{"polyline":"_p~iF~ps|U_ulLnnqC","source":"google"}', 'stored leg = path only, no Google distance/time');
+const measured = withLegMetrics(stored.leg)!;
+const direct = haversine({lat:38.5,lng:-120.2},{lat:40.7,lng:-120.95});
+ok(Math.abs(measured.distanceMeters - direct) < 2 && measured.durationSeconds > 0, `distance measured along the path (${measured.distanceMeters} m)`);
+ok(legFromPolyline('_p~iF~ps|U_ulLnnqC').source==='google', 'derived legs stay marked as Google paths');
 process.exit(fail?1:0);

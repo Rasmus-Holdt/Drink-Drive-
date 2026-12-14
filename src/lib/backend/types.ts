@@ -8,7 +8,9 @@ import type {
   ScoreInput,
   StartArea,
   Venue,
+  VenueInfo,
   VenueMix,
+  VenueResult,
 } from '../types';
 
 export type BackendMode = 'supabase' | 'dev';
@@ -16,7 +18,6 @@ export type BackendMode = 'supabase' | 'dev';
 export interface VenueSearch extends LatLng {
   radius: number;
   mix: VenueMix;
-  minRating: number;
 }
 
 /** Codes thrown by the backend so the UI can show friendly messages. */
@@ -153,9 +154,14 @@ export interface Backend {
   listHistory(): Promise<HistoryItem[]>;
 
   // Maps (proxied server-side in production)
-  searchVenues(params: VenueSearch): Promise<Venue[]>;
+  /** Venue search for the host while planning. Results (names etc.) stay in memory only. */
+  searchVenues(params: VenueSearch): Promise<VenueResult[]>;
+  /** Start-point search. The labels are Google content: show them, never store them. */
   searchStartArea(query: string, near?: LatLng): Promise<StartArea[]>;
+  /** Walking paths between consecutive points; distance and time are derived from the path. */
   walkingRoute(points: LatLng[]): Promise<RouteLeg[]>;
+  /** Live venue details for the host of a lobby (names are never stored). Max 40 ids. */
+  venueInfo(lobbyId: string, placeIds: string[]): Promise<Record<string, VenueInfo>>;
 
   // Premium
   purchasePremium(): Promise<Profile>;

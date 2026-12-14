@@ -5,7 +5,8 @@ import { AppState, Platform } from 'react-native';
 
 import { billing } from '../billing';
 import { config } from '../config';
-import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue } from '../types';
+import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue, VenueInfo, VenueResult } from '../types';
+import { storableHole, storableVenue, withLegMetrics } from '../venueStorage';
 import { lobbyChannelTopic } from './realtime';
 import { BackendError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
 
@@ -281,6 +282,8 @@ export class SupabaseBackend implements Backend {
     return {
       ...state,
       players: state.players.map(({ avatarPath, ...p }) => ({ ...p, avatarUrl: this.avatarUrl(avatarPath) })),
+      // Only the walking path is stored; distance and time are measured along it.
+      holes: state.holes.map((h) => ({ ...h, leg: withLegMetrics(h.leg) })),
     };
   }
 
@@ -309,7 +312,8 @@ export class SupabaseBackend implements Backend {
   }
 
   async setRoute(lobbyId: string, holes: HoleInput[], alternates: Venue[]) {
-    await this.rpc('set_route', { p_lobby: lobbyId, p_holes: holes, p_candidates: alternates });
+    // The server strips these again; never send names, ratings or Google durations to storage.
+    await this.rpc('set_route', { p_lobby: lobbyId, p_holes: holes.map(storableHole), p_candidates: alternates.map(storableVenue) });
   }
 
   async clearRoute(lobbyId: string) {
@@ -345,9 +349,14 @@ export class SupabaseBackend implements Backend {
   }
 
   // ── Maps (server-side proxies) ───────────────────────────────
-  async searchVenues(params: VenueSearch): Promise<Venue[]> {
-    const data = await this.invoke<{ venues: Venue[] }>('places', { action: 'nearby', ...params });
+  async searchVenues(params: VenueSearch): Promise<VenueResult[]> {
+    const data = await this.invoke<{ venues: VenueResult[] }>('places', { action: 'nearby', ...params });
     return data.venues;
+  }
+
+  async venueInfo(lobbyId: string, placeIds: string[]): Promise<Record<string, VenueInfo>> {
+    const data = await this.invoke<{ info: Record<string, VenueInfo> }>('places', { action: 'details', lobbyId, placeIds });
+    return data.info;
   }
 
   async searchStartArea(query: string, near?: LatLng): Promise<StartArea[]> {
@@ -356,8 +365,9 @@ export class SupabaseBackend implements Backend {
   }
 
   async walkingRoute(points: LatLng[]): Promise<RouteLeg[]> {
+    // The function returns only the walking path; distance and time are measured along it.
     const data = await this.invoke<{ legs: RouteLeg[] }>('walking-route', { points });
-    return data.legs;
+    return data.legs.map((leg) => withLegMetrics(leg)!);
   }
 
   // ── Premium ───────────────────────────────────────────────────

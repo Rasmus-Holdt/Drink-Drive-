@@ -125,7 +125,34 @@ check(JSON.stringify(hits) === '[true,true,false]', `rate limit allows 2 then bl
 check((await as(B, `select consume_rate_limit('places', 2, 60) ok`))[0].ok === true, 'rate limits are per user');
 check(Number((await as(A, 'select count(*) c from rate_limits'))[0].c) === 0, 'rate-limit counters are invisible to clients');
 await expectErr(A, `insert into rate_limits (user_id, bucket, window_start) values ($1, 'places', now())`, [A], 'permission denied');
-// account deletion (auth.users delete → profiles cascade), A is a premium host here
+// Google Maps content: only place ID + coordinates are stored, coordinates for ≤ 30 days
+const storedVenue = (await q('select venue, leg from holes where lobby_id=$1 and number=1',[lobby])).rows[0];
+check(JSON.stringify(Object.keys(storedVenue.venue).sort()) === '["lat","lng","placeId","source"]', `hole venue keeps only placeId/lat/lng/source (${Object.keys(storedVenue.venue)})`);
+const storedCandidates = (await q('select candidates from lobbies where id=$1',[lobby])).rows[0].candidates;
+check(storedCandidates.length === 1 && !('name' in storedCandidates[0]) && !('rating' in storedCandidates[0]), 'candidates are stripped too');
+const l5 = (await as(B, 'select create_lobby() as id'))[0].id;
+await as(B, 'select update_settings($1,$2)', [l5, {holes:3, difficulty:'hard', start:{lat:55.67,lng:12.57,label:'Nyhavn'}}]);
+check((await q('select geo_cached_at is not null as b from lobbies where id=$1',[l5])).rows[0].b, 'choosing a start point starts the 30-day clock');
+await as(B, 'select set_route($1,$2,$3)', [l5, JSON.stringify([1,2,3].map(n=>({number:n, par:2, venue:venue(n), challenge:null,
+  leg:{distanceMeters:500, durationSeconds:400, polyline:'_p~iF~ps|U_ulLnnqC', source:'google'}}))), JSON.stringify([venue(8), venue(9)])]);
+const leg5 = (await q('select leg from holes where lobby_id=$1 and number=1',[l5])).rows[0].leg;
+check(leg5.polyline === '_p~iF~ps|U_ulLnnqC' && leg5.source === 'google' && JSON.stringify(Object.keys(leg5).sort()) === '["polyline","source"]', `Google walking legs keep only the path, not distance/time (${JSON.stringify(leg5)})`);
+await expectErr(B, 'select purge_expired_geo()', [], 'permission denied');
+check(await q('select purge_expired_geo() n').then(r=>r.rows[0].n) === 0, 'nothing is purged before 30 days');
+await q(`update lobbies set geo_cached_at = now() - interval '31 days' where id = any($1)`, [[lobby, l5]]);
+const scoresBefore = (await q('select count(*) c from scores where lobby_id=$1',[lobby])).rows[0].c;
+check(await q('select purge_expired_geo() n').then(r=>r.rows[0].n) === 2, 'expired lobbies are purged');
+const purgedHole = (await q('select venue, leg from holes where lobby_id=$1 and number=1',[lobby])).rows[0];
+check(purgedHole && !('lat' in purgedHole.venue) && purgedHole.venue.placeId === 'p1' && purgedHole.leg === null, 'finished game keeps only the place ID');
+check((await q('select count(*) c from scores where lobby_id=$1',[lobby])).rows[0].c === scoresBefore, 'scores survive the purge');
+const purgedLobby = (await q('select settings, candidates, geo_cached_at from lobbies where id=$1',[lobby])).rows[0];
+check(purgedLobby.settings.start === null && purgedLobby.candidates.length === 0 && purgedLobby.geo_cached_at === null, 'start point and candidates are deleted, clock reset');
+check((await as(B, 'select list_history() h'))[0].h.some(h=>h.lobbyId===lobby), 'history still lists the purged game');
+const r5 = (await q('select status, candidates from lobbies where id=$1',[l5])).rows[0];
+check(r5.status === 'waiting' && r5.candidates.length === 0 && (await q('select count(*) c from holes where lobby_id=$1',[l5])).rows[0].c == 0, 'an unstarted course past 30 days is dropped');
+await q('delete from lobbies where id=$1', [l5]);
+
+
 // l3: A hosts a premium game in progress with B. l4: A hosts a waiting lobby with B (12 holes).
 const l3 = (await as(A, 'select create_lobby() as id'))[0].id;
 const l3code = (await q('select code from lobbies where id=$1',[l3])).rows[0].code;

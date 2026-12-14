@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { Chips } from '@/components/controls';
 import { Field } from '@/components/Field';
 import { LobbyGate } from '@/components/LobbyGate';
 import { GameMap } from '@/components/map/GameMap';
@@ -21,8 +22,9 @@ import { DIFFICULTY_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
 import { venueTypeLabel } from '@/lib/maps';
+import { rememberVenueInfo, useVenueInfo } from '@/lib/venues';
 import { colors, fonts, radius, space } from '@/lib/theme';
-import type { Hole, LatLng, LobbyState, StartArea, Venue } from '@/lib/types';
+import type { Hole, LatLng, LobbyState, StartArea, Venue, VenueInfo } from '@/lib/types';
 
 export default function RouteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,6 +51,13 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   const [replacing, setReplacing] = useState<number | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [editingStart, setEditingStart] = useState(!start);
+  // EEA Google Maps terms: venue names may not be shown with (on or next to) any map, so the
+  // course is either a list with names or a map with numbered pins — never both at once.
+  const [view, setView] = useState<'holes' | 'map'>('holes');
+
+  // Names are fetched live for the host only (cost: the other players see hole numbers).
+  const nearbyIds = replacing ? nearbyAlternates(holes[replacing - 1]?.venue, lobby.candidates).map((v) => v.placeId) : [];
+  const info = useVenueInfo(lobby.id, [...holes.map((h) => h.venue.placeId), ...nearbyIds], isHost);
 
   const totals = useMemo(
     () => ({
@@ -126,8 +135,8 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
         lng: start.lng,
         radius: walk.searchRadius,
         mix: settings.venueMix,
-        minRating: settings.minRating,
       });
+      rememberVenueInfo(candidates);
       const plan = planRoute(start, candidates, settings.holes, walk.maxLegMeters);
       const seed = `${lobby.id}:${Date.now()}`;
       const pars = generatePars(settings.holes, settings.difficulty, seed);
@@ -176,7 +185,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
       const alternates = [...lobby.candidates.filter((c) => c.placeId !== venue.placeId), old];
       await backend.setRoute(lobby.id, input, alternates);
       setReplacing(null);
-      toast(`Hole ${holeNumber} is now ${venue.name}`, { tone: 'success' });
+      toast(`Hole ${holeNumber} swapped`, { tone: 'success' });
       reload();
     } catch (e) {
       fail(e);
@@ -275,7 +284,12 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
             <View style={{ marginTop: space.md, gap: space.xs }}>
               {areas.length === 0 && <T variant="small">No places found. Try another search.</T>}
               {areas.map((a) => (
-                <Pressable key={`${a.lat},${a.lng}`} onPress={() => chooseStart(a)} style={styles.areaRow} accessibilityRole="button">
+                <Pressable
+                  key={`${a.lat},${a.lng}`}
+                  onPress={() => chooseStart({ ...a, label: config.devMode ? a.label : query.trim() || 'Start point' })}
+                  style={styles.areaRow}
+                  accessibilityRole="button"
+                >
                   <Ionicons name="location" size={16} color={colors.lime} />
                   <T variant="bodyStrong" style={{ flex: 1 }} numberOfLines={2}>
                     {a.label}
@@ -293,9 +307,39 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
         <Banner icon="hourglass-outline" title="The host is choosing a starting point" />
       )}
 
-      {/* Map */}
-      <SectionLabel>Course map</SectionLabel>
-      <GameMap start={start} holes={holes} height={280} onSelectHole={isHost ? (n) => setReplacing(n) : undefined} emptyLabel={start ? 'Generate a route to see the course' : 'Choose a starting point first'} />
+      {holes.length > 0 && !editingStart && (
+        <View style={{ marginTop: space.lg }}>
+          <Chips<'holes' | 'map'>
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'holes', label: 'Holes' },
+              { value: 'map', label: 'Map' },
+            ]}
+          />
+        </View>
+      )}
+
+      {/* Map (no venue names on or next to it) */}
+      {!editingStart && (holes.length === 0 || view === 'map') && (
+        <>
+          <SectionLabel>Course map</SectionLabel>
+          <GameMap
+            start={start}
+            holes={holes}
+            height={280}
+            onSelectHole={
+              isHost
+                ? (n) => {
+                    setReplacing(n);
+                    setView('holes');
+                  }
+                : undefined
+            }
+            emptyLabel={start ? 'Generate a route to see the course' : 'Choose a starting point first'}
+          />
+        </>
+      )}
 
       {routeError && <Banner tone="danger" icon="alert-circle" title="Couldn't build the route" body={routeError} style={{ marginTop: space.md }} />}
 
@@ -323,6 +367,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
             />
           )}
 
+          {view === 'holes' && (<>
           <SectionLabel
             right={
               isHost ? (
@@ -345,17 +390,24 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
                 replacing={replacing === h.number}
                 onToggleReplace={() => setReplacing(replacing === h.number ? null : h.number)}
                 alternates={lobby.candidates}
+                info={info}
                 onReplace={(v) => replaceVenue(h.number, v)}
                 busy={busy === 'replacing'}
               />
             ))}
-            {holes.some((h) => h.venue.source === 'google') && <GoogleMapsAttribution />}
+            {isHost && holes.some((h) => h.venue.source === 'google') && <GoogleMapsAttribution />}
           </View>
           {isHost && (
             <T variant="small" color={colors.textFaint} style={{ marginTop: space.lg }}>
               Pars are generated from the {DIFFICULTY_INFO[settings.difficulty].label.toLowerCase()} difficulty (par {DIFFICULTY_INFO[settings.difficulty].parRange.join('–')}). Tap a venue to swap it for another nearby option.
             </T>
           )}
+          {!isHost && (
+            <T variant="small" color={colors.textFaint} style={{ marginTop: space.lg }}>
+              The host sees the venue names. In the game, Directions opens each venue in Google Maps.
+            </T>
+          )}
+          </>)}
         </>
       )}
       {!isHost && holes.length === 0 && (
@@ -384,12 +436,19 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
+/** The five unused venues closest to a hole: the swap options. */
+function nearbyAlternates(venue: Venue | undefined, alternates: Venue[]): Venue[] {
+  if (!venue) return [];
+  return [...alternates].sort((a, b) => haversine(venue, a) - haversine(venue, b)).slice(0, 5);
+}
+
 function HoleRow({
   hole,
   isHost,
   replacing,
   onToggleReplace,
   alternates,
+  info,
   onReplace,
   busy,
 }: {
@@ -398,14 +457,14 @@ function HoleRow({
   replacing: boolean;
   onToggleReplace: () => void;
   alternates: Venue[];
+  /** Live venue details (host only); empty for the other players. */
+  info: Record<string, VenueInfo>;
   onReplace: (v: Venue) => void;
   busy: boolean;
 }) {
-  const nearby = useMemo(
-    () => [...alternates].sort((a, b) => haversine(hole.venue, a) - haversine(hole.venue, b)).slice(0, 5),
-    [alternates, hole.venue],
-  );
+  const nearby = useMemo(() => nearbyAlternates(hole.venue, alternates), [alternates, hole.venue]);
   const v = hole.venue;
+  const details = info[v.placeId];
   return (
     <View style={[styles.holeCard, replacing && { borderColor: colors.lime }]}>
       <Pressable onPress={isHost ? onToggleReplace : undefined} disabled={!isHost} accessibilityRole={isHost ? 'button' : undefined}>
@@ -415,13 +474,13 @@ function HoleRow({
           </View>
           <View style={{ flex: 1, gap: 3 }}>
             <T variant="bodyStrong" numberOfLines={1}>
-              {v.name}
+              {details?.name ?? (isHost ? 'Loading venue…' : `Venue ${hole.number}`)}
             </T>
-            <T variant="small" numberOfLines={1}>
-              {venueTypeLabel(v.primaryType)}
-              {v.rating ? ` · ★ ${v.rating.toFixed(1)}` : ''}
-              {v.ratingCount ? ` (${v.ratingCount})` : ''}
-            </T>
+            {details ? (
+              <T variant="small" numberOfLines={1}>
+                {venueTypeLabel(details.primaryType)}
+              </T>
+            ) : null}
             <Row gap={6} style={{ flexWrap: 'wrap', marginTop: 2 }}>
               {hole.leg && (
                 <Pill
@@ -453,11 +512,11 @@ function HoleRow({
             <Pressable key={alt.placeId} disabled={busy} onPress={() => onReplace(alt)} style={styles.altRow} accessibilityRole="button">
               <View style={{ flex: 1 }}>
                 <T variant="bodyStrong" numberOfLines={1}>
-                  {alt.name}
+                  {info[alt.placeId]?.name ?? 'Loading venue…'}
                 </T>
                 <T variant="small" numberOfLines={1}>
-                  {venueTypeLabel(alt.primaryType)}
-                  {alt.rating ? ` · ★ ${alt.rating.toFixed(1)}` : ''} · {formatDistance(haversine(hole.venue, alt))} away
+                  {info[alt.placeId] ? `${venueTypeLabel(info[alt.placeId].primaryType)} · ` : ''}
+                  {formatDistance(haversine(hole.venue, alt))} away
                 </T>
               </View>
               {busy ? <ActivityIndicator color={colors.lime} /> : <Ionicons name="swap-horizontal" size={18} color={colors.lime} />}

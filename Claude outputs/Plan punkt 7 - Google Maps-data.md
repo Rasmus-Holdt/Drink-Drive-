@@ -1,6 +1,6 @@
-# Plan for item 7: Google Maps data (awaiting OK)
+# Plan for item 7: Google Maps data
 
-Status 14 December 2026. Nothing in this plan has been built yet.
+**Approved 14 December 2026:** EEA confirmed, built as steps 1–6 + options B and C.
 
 ## What is stored today
 
