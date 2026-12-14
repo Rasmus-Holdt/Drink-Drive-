@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Field } from '@/components/Field';
+import { LegalLinks } from '@/components/Legal';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Avatar, Button, Row, T } from '@/components/ui';
@@ -104,6 +105,10 @@ export default function Welcome() {
           Already have an account? Sign in with email
         </T>
       </Pressable>
+      <T variant="small" color={colors.textFaint} style={{ marginTop: space.xl, marginBottom: space.xs }}>
+        By continuing you accept the terms and confirm you are of legal drinking age.
+      </T>
+      <LegalLinks />
     </Screen>
   );
 }

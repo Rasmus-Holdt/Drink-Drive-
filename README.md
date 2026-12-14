@@ -134,6 +134,10 @@ Also check:
 - *Secure email change* only matters for accounts that already have an email; guests have none, so they get a single code.
 - New accounts are never created by email sign-in (`shouldCreateUser: false`). An unknown email gets "No account uses that email".
 
+### Privacy policy and terms
+
+Drafts live in `src/lib/legal.ts` and render at `/privacy` and `/terms` (in the app and on web). Fill in the placeholders at the top of that file (owner, contact email, Supabase region); until then the pages show a "Draft" banner. Have the texts reviewed before release. The web build is a single-page app, so the host must serve `index.html` for `/privacy` and `/terms`; those URLs go into App Store Connect and Google Play Console.
+
 ## Tests
 
 ```bash
