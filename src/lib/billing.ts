@@ -3,9 +3,13 @@
  * The native implementation lives in billing.native.ts (RevenueCat).
  */
 import { BackendError } from './backend/types';
+import type { PremiumOffer } from './billingOffer';
 
 export const billing = {
   available: false,
+  async getOffer(_userId: string | null): Promise<PremiumOffer> {
+    throw new BackendError('BILLING_UNAVAILABLE', 'Premium is bought in the iOS or Android app.');
+  },
   async purchase(_userId: string): Promise<void> {
     throw new BackendError('BILLING_UNAVAILABLE', 'Premium is bought in the iOS or Android app.');
   },

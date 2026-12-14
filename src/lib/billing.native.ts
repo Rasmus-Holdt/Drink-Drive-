@@ -11,20 +11,32 @@ import { Platform } from 'react-native';
 import Purchases from 'react-native-purchases';
 
 import { BackendError } from './backend/types';
+import type { PremiumOffer } from './billingOffer';
 import { config } from './config';
 
 const apiKey = Platform.OS === 'ios' ? config.revenueCatIosKey : Platform.OS === 'android' ? config.revenueCatAndroidKey : '';
 let configuredFor: string | null = null;
 
-async function ensureConfigured(userId: string) {
+const ANONYMOUS = '';
+
+/** userId null = just browsing the paywall before signing up (RevenueCat anonymous user). */
+async function ensureConfigured(userId: string | null) {
   if (!apiKey) throw new BackendError('BILLING_UNAVAILABLE');
   if (configuredFor === null) {
-    Purchases.configure({ apiKey, appUserID: userId });
-    configuredFor = userId;
-  } else if (configuredFor !== userId) {
+    Purchases.configure({ apiKey, appUserID: userId ?? undefined });
+    configuredFor = userId ?? ANONYMOUS;
+  } else if (userId && configuredFor !== userId) {
     await Purchases.logIn(userId);
     configuredFor = userId;
   }
+}
+
+/** The package the paywall shows is the one we sell: the first in the current offering. */
+async function currentPackage() {
+  const offerings = await Purchases.getOfferings();
+  const pkg = offerings.current?.availablePackages[0];
+  if (!pkg) throw new BackendError('BILLING_UNAVAILABLE', 'No Premium product is set up in the store yet.');
+  return pkg;
 }
 
 function toError(e: unknown): BackendError {
@@ -36,13 +48,26 @@ function toError(e: unknown): BackendError {
 export const billing = {
   available: Boolean(apiKey),
 
+  /** Price and period straight from the store (via RevenueCat), shown before buying. */
+  async getOffer(userId: string | null): Promise<PremiumOffer> {
+    try {
+      await ensureConfigured(userId);
+      const { product } = await currentPackage();
+      const intro = product.introPrice;
+      return {
+        priceString: product.priceString,
+        period: product.subscriptionPeriod,
+        intro: intro ? { price: intro.price, priceString: intro.priceString, period: intro.period, cycles: intro.cycles } : null,
+      };
+    } catch (e) {
+      throw toError(e);
+    }
+  },
+
   async purchase(userId: string): Promise<void> {
     try {
       await ensureConfigured(userId);
-      const offerings = await Purchases.getOfferings();
-      const pkg = offerings.current?.availablePackages[0];
-      if (!pkg) throw new BackendError('BILLING_UNAVAILABLE', 'No Premium product is set up in the store yet.');
-      await Purchases.purchasePackage(pkg);
+      await Purchases.purchasePackage(await currentPackage());
     } catch (e) {
       throw toError(e);
     }

@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 
 import { Field } from '@/components/Field';
+import { LegalLinks } from '@/components/Legal';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Banner, Button, Card, Row, SectionLabel, T } from '@/components/ui';
@@ -11,6 +12,7 @@ import { backend } from '@/lib/backend';
 import { config } from '@/lib/config';
 import { DEV_PROMO_CODE } from '@/lib/backend/dev';
 import { billing } from '@/lib/billing';
+import { introLine, periodLabel, priceLine, type PremiumOffer } from '@/lib/billingOffer';
 import { useSession } from '@/lib/hooks/session';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
@@ -35,6 +37,22 @@ export default function Premium() {
   const [promo, setPromo] = useState('');
   const [busy, setBusy] = useState<'buy' | 'promo' | 'restore' | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
+  // Store price and period, loaded from RevenueCat. Store rules: show them before the buy button works.
+  const [offer, setOffer] = useState<PremiumOffer | 'loading' | 'error' | null>(billing.available ? 'loading' : null);
+  const profileId = profile?.id ?? null;
+
+  useEffect(() => {
+    if (!billing.available) return;
+    let cancelled = false;
+    billing.getOffer(profileId).then(
+      (o) => !cancelled && setOffer(o),
+      () => !cancelled && setOffer('error'),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [profileId]);
+  const loadedOffer = offer && typeof offer === 'object' ? offer : null;
 
   const requireProfile = () => {
     if (!profile) {
@@ -102,10 +120,17 @@ export default function Premium() {
           <Button label="Done" icon="checkmark" onPress={() => router.back()} />
         ) : (
           <Button
-            label={config.devMode ? 'Simulate purchase (dev mode)' : 'Upgrade to Premium'}
+            label={
+              config.devMode && !billing.available
+                ? 'Simulate purchase (dev mode)'
+                : loadedOffer
+                  ? `Subscribe for ${loadedOffer.priceString}${periodLabel(loadedOffer.period) ? ` / ${periodLabel(loadedOffer.period)}` : ''}`
+                  : 'Upgrade to Premium'
+            }
             icon="sparkles"
             onPress={buy}
             loading={busy === 'buy'}
+            disabled={billing.available && !loadedOffer}
             testID="buy-premium"
           />
         )
@@ -122,6 +147,29 @@ export default function Premium() {
           </T>
         </View>
       </View>
+
+      {!active && billing.available ? (
+        <Card style={{ marginTop: space.lg }}>
+          {offer === 'loading' ? (
+            <ActivityIndicator color={colors.lime} />
+          ) : offer === 'error' || !loadedOffer ? (
+            <T variant="small">Couldn&apos;t load the price from the store. Check your connection and open this page again.</T>
+          ) : (
+            <View style={{ gap: space.xs }}>
+              <T variant="label">Premium subscription</T>
+              <T style={{ fontFamily: fonts.mono, fontSize: 26, color: colors.text }} testID="premium-price">
+                {priceLine(loadedOffer)}
+              </T>
+              {introLine(loadedOffer) ? <T variant="small" color={colors.lime}>{introLine(loadedOffer)}</T> : null}
+              <T variant="small" style={{ marginTop: space.sm }}>
+                {loadedOffer.period
+                  ? `Auto-renews every ${periodLabel(loadedOffer.period)} until cancelled. Payment is charged to your ${Platform.OS === 'ios' ? 'Apple ID' : 'Google Play'} account at confirmation. Cancel at least 24 hours before the period ends to avoid renewal. Manage it in your ${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} account settings.`
+                  : `One-time purchase, charged to your ${Platform.OS === 'ios' ? 'Apple ID' : 'Google Play'} account.`}
+              </T>
+            </View>
+          )}
+        </Card>
+      ) : null}
 
       {active && (
         <Banner tone="lime" icon="checkmark-circle" title="Premium is active on your account" body="Host a lobby and the toggles in Game settings are unlocked for everyone." style={{ marginTop: space.lg }} />
@@ -211,6 +259,10 @@ export default function Premium() {
           )}
         </>
       )}
+
+      <View style={{ marginTop: space.xl }}>
+        <LegalLinks align="center" />
+      </View>
     </Screen>
   );
 }

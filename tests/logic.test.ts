@@ -3,6 +3,7 @@ import { planRoute, haversine, decodePolyline } from '../src/lib/game/route';
 import { computeStandings, netScore } from '../src/lib/game/scoring';
 import { DEFAULT_SETTINGS } from '../src/lib/game/rules';
 import { computeAwards } from '../src/lib/game/awards';
+import { introLine, periodLabel, priceLine } from '../src/lib/billingOffer';
 let fail = 0; const ok = (c: boolean, m: string) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) fail++; };
 for (const d of ['easy','medium','hard'] as const) for (const n of [3,6,9,18]) {
   for (let s = 0; s < 50; s++) {
@@ -54,4 +55,12 @@ ok(won('clutch')==='a', 'clutch = best unique score on the last hole');
 ok(won('comeback')==='a', 'comeback = biggest climb after halfway');
 ok(won('wooden_spoon')==='c', 'wooden spoon = clear last place');
 ok(computeAwards([P('a')], h4, [S(1,'a',3)], awSettings).length===0, 'no trophies in a solo game');
+// paywall price text (store values from RevenueCat)
+ok(periodLabel('P1M')==='month' && periodLabel('P3M')==='3 months' && periodLabel('P1Y')==='year' && periodLabel('P7D')==='week' && periodLabel(null)===null, 'subscription periods read as words');
+const offer = { priceString: '29,00 kr.', period: 'P1M', intro: null };
+ok(priceLine(offer)==='29,00 kr. / month' && introLine(offer)===null, 'price line shows store price and period');
+ok(introLine({...offer, intro:{price:0, priceString:'0,00 kr.', period:'P1W', cycles:1}})==='1 week free, then 29,00 kr. / month', `free trial: ${introLine({...offer, intro:{price:0, priceString:'0,00 kr.', period:'P1W', cycles:1}})}`);
+ok(introLine({...offer, intro:{price:9, priceString:'9,00 kr.', period:'P1M', cycles:3}})==='9,00 kr. per month for the first 3 months, then 29,00 kr. / month', 'paid intro offer over several periods');
+ok(introLine({...offer, intro:{price:5, priceString:'5,00 kr.', period:'P1M', cycles:1}})==='5,00 kr. per month for the first month, then 29,00 kr. / month', 'paid intro offer for one period');
+ok(priceLine({ priceString: '99,00 kr.', period: null, intro: null })==='99,00 kr.', 'one-time purchase shows just the price');
 process.exit(fail?1:0);
