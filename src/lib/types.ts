@@ -108,7 +108,8 @@ export interface Score {
   penalties: number;
   mulligan: boolean;
   challengeDone: boolean | null;
-  enteredBy: string;
+  /** Who typed the score in; null if that account has since been deleted. */
+  enteredBy: string | null;
   updatedAt: string;
 }
 

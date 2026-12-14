@@ -104,7 +104,7 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
    ```bash
    supabase secrets set GOOGLE_MAPS_SERVER_KEY=... PREMIUM_PROMO_CODES=LAUNCH2027 \
      REVENUECAT_SECRET_KEY=sk_... REVENUECAT_WEBHOOK_AUTH=<the header value> REVENUECAT_ENTITLEMENT_ID=premium
-   supabase functions deploy places walking-route redeem-premium sync-premium revenuecat-webhook
+   supabase functions deploy places walking-route redeem-premium sync-premium revenuecat-webhook delete-account
    ```
 6. Copy `.env.example` to `.env.local` and fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. For Google map tiles, add a restricted `GOOGLE_MAPS_IOS_KEY` / `GOOGLE_MAPS_ANDROID_KEY`. For billing, add the RevenueCat public SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`.
 7. Google map tiles and store billing need a development build: `npx eas-cli@latest build --profile development` (profiles are in `eas.json`), or `npx expo run:ios` locally. Web shows a route schematic instead of map tiles, and says Premium is bought in the phone app.
@@ -155,6 +155,14 @@ npm test             # logic tests + database tests
 - bans after a kick, the new par ranges per difficulty
 - profile-picture paths and Storage folder policies
 - per-user rate limits
+- profiles expose only public columns (no `premium_source` / promo codes)
+- account deletion: hosted lobbies pass to another player, other players' history and scores survive, `entered_by` is cleared, bans stay
+
+`tests/realtime.test.mjs` checks that several screens can watch the same lobby at once (the "Plan route" crash).
+
+### Account deletion
+
+Profile → **Delete account** calls the `delete-account` Edge Function. It removes the user's files in the `avatars` bucket, deletes the RevenueCat customer (if `REVENUECAT_SECRET_KEY` is set) and then the auth user. The database cascade removes the profile and the player's own lobby rows and scores. A `before delete` trigger on `profiles` hands every lobby the user hosts to the longest-standing other player (or deletes it if nobody else is in it), so deleting from the Supabase dashboard is safe too. A store subscription is not cancelled: the app tells Premium users to cancel it in the App Store / Google Play.
 
 ## Known gaps / next steps
 

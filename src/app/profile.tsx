@@ -26,6 +26,7 @@ export default function ProfileScreen() {
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -97,6 +98,29 @@ export default function ProfileScreen() {
     await lastLobby.clear();
     setProfile(null);
     router.replace('/');
+  };
+
+  const deleteAccount = async () => {
+    const ok = await confirm(
+      'Delete your account?',
+      'This permanently deletes your profile, profile picture, email and your scores. Games you host are handed to another player so their history stays. ' +
+        (profile.isPremium ? 'A store subscription is not cancelled automatically — cancel it in the App Store or Google Play. ' : '') +
+        'This cannot be undone.',
+      'Delete account',
+      true,
+    );
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await backend.deleteAccount();
+      await lastLobby.clear();
+      setProfile(null);
+      toast('Your account has been deleted', { tone: 'success' });
+      router.replace('/');
+    } catch (e) {
+      toast((e as Error).message, { tone: 'error' });
+      setDeleting(false);
+    }
   };
 
   const wins = history?.filter((h) => h.myRank === 1).length ?? 0;
@@ -237,6 +261,7 @@ export default function ProfileScreen() {
       <View style={{ marginTop: space.lg, gap: space.sm }}>
         <Button label={profile.isPremium ? 'Premium details' : 'Get Premium'} icon="sparkles" variant="secondary" onPress={() => router.push('/premium')} />
         <Button label="Sign out" icon="log-out-outline" variant="danger" onPress={signOut} />
+        <Button label="Delete account" icon="trash-outline" variant="ghost" size="md" onPress={deleteAccount} loading={deleting} testID="delete-account" />
       </View>
     </Screen>
   );

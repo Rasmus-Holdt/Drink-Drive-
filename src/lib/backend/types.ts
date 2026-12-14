@@ -132,6 +132,8 @@ export interface Backend {
   /** Step 2: signs in with the code. Replaces the current session (a guest session is left behind). */
   verifyLoginCode(email: string, code: string): Promise<Profile>;
   signOut(): Promise<void>;
+  /** Permanently deletes the account, its profile pictures and the player's own scores. */
+  deleteAccount(): Promise<void>;
   onAuthChange(cb: () => void): () => void;
 
   // Lobby lifecycle

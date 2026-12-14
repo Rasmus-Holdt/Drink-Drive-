@@ -330,6 +330,35 @@ export class DevBackend implements Backend {
     this.authListeners.forEach((l) => l());
   }
 
+  async deleteAccount(): Promise<void> {
+    // Mirrors the server: hosted lobbies go to the longest-standing other player (or are deleted
+    // if nobody else is in them); the player's own rows go; scores they typed for others stay.
+    await this.tx((db, uid) => {
+      for (const l of Object.values(db.lobbies).filter((x) => x.hostId === uid)) {
+        const successor = db.players
+          .filter((p) => p.lobbyId === l.id && p.userId !== uid)
+          .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0];
+        if (!successor) {
+          delete db.lobbies[l.id];
+          delete db.holes[l.id];
+          db.players = db.players.filter((p) => p.lobbyId !== l.id);
+          db.scores = db.scores.filter((s) => s.lobbyId !== l.id);
+          db.bans = (db.bans ?? []).filter((b) => b.lobbyId !== l.id);
+        } else {
+          l.hostId = successor.userId;
+          if (l.status === 'waiting' || l.status === 'routing') l.settings = sanitizeSettings(l.settings, this.premium(db, l.id));
+        }
+        this.emit(l.id);
+      }
+      for (const p of db.players.filter((x) => x.userId === uid)) this.emit(p.lobbyId);
+      db.players = db.players.filter((p) => p.userId !== uid);
+      db.scores = db.scores.filter((s) => s.userId !== uid).map((s) => (s.enteredBy === uid ? { ...s, enteredBy: null } : s));
+      db.bans = (db.bans ?? []).filter((b) => b.userId !== uid);
+      delete db.profiles[uid];
+    });
+    await this.signOut();
+  }
+
   onAuthChange(cb: Listener): () => void {
     this.authListeners.add(cb);
     return () => this.authListeners.delete(cb);
