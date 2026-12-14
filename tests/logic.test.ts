@@ -3,6 +3,8 @@ import { planRoute, haversine, decodePolyline } from '../src/lib/game/route';
 import { computeStandings, netScore } from '../src/lib/game/scoring';
 import { DEFAULT_SETTINGS } from '../src/lib/game/rules';
 import { computeAwards } from '../src/lib/game/awards';
+import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from '../src/components/map/camera';
+import type { LatLng } from '../src/lib/types';
 let fail = 0; const ok = (c: boolean, m: string) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) fail++; };
 for (const d of ['easy','medium','hard'] as const) for (const n of [3,6,9,18]) {
   for (let s = 0; s < 50; s++) {
@@ -54,4 +56,15 @@ ok(won('clutch')==='a', 'clutch = best unique score on the last hole');
 ok(won('comeback')==='a', 'comeback = biggest climb after halfway');
 ok(won('wooden_spoon')==='c', 'wooden spoon = clear last place');
 ok(computeAwards([P('a')], h4, [S(1,'a',3)], awSettings).length===0, 'no trophies in a solo game');
+// map camera
+const same = (a:LatLng[], b:LatLng[]) => coordsKey(a)===coordsKey(b);
+ok(same(cameraFocus(start, h4, 1), [start, h4[0].venue]), 'camera frames start → hole 1 on the first hole');
+ok(same(cameraFocus(start, h4, 3), [h4[1].venue, h4[2].venue]), 'camera frames the leg into the current hole');
+ok(same(cameraFocus(start, h4), [start, ...h4.map(h=>h.venue)]), 'camera frames the whole route outside a round');
+ok(same(cameraFocus(start, h4, 5), [start, ...h4.map(h=>h.venue)]), 'camera frames the whole route after the last hole');
+ok(same(cameraFocus(null, h4, 1), [h4[0].venue]), 'no start: camera frames hole 1 alone');
+const refetched = JSON.parse(JSON.stringify(h4));
+ok(refetched[0]!==h4[0] && coordsKey(cameraFocus(start, refetched, 2))===coordsKey(cameraFocus(start, h4, 2)), 'refetched lobby with equal coordinates keeps the camera key');
+ok(same(parseCoordsKey(coordsKey([start, venues[3]])), [start, venues[3]]), 'camera key round-trips');
+ok(isSinglePlace([start]) && isSinglePlace([start, {...start}]) && !isSinglePlace([start, venues[0]]), 'single place detected');
 process.exit(fail?1:0);

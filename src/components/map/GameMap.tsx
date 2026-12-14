@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { config } from '@/lib/config';
 import { decodePolyline } from '@/lib/game/route';
 import { colors, fonts, radius } from '@/lib/theme';
-import type { LatLng } from '@/lib/types';
+import type { Hole, LatLng, StartArea } from '@/lib/types';
+import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from './camera';
 import { MapFallback } from './MapFallback';
 import type { GameMapProps } from './types';
 
@@ -29,20 +30,27 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
     [start, holes],
   );
 
+  // Wait for the map before moving the camera: the first fit is the only one until the route or the
+  // current hole changes, so it must not be lost by firing before the map exists.
+  const [mapReady, setMapReady] = useState(false);
+  const focusKey = coordsKey(cameraFocus(start, holes, currentHole));
+
   useEffect(() => {
-    if (points.length === 0) return;
+    const focus = parseCoordsKey(focusKey);
+    if (!mapReady || focus.length === 0) return;
     const t = setTimeout(() => {
-      const focus =
-        currentHole && holes.length
-          ? [holes[Math.max(0, currentHole - 2)]?.venue ?? start, holes[currentHole - 1]?.venue].filter(Boolean)
-          : points;
-      ref.current?.fitToCoordinates((focus as LatLng[]).map(toCoord), {
-        edgePadding: { top: 60, right: 50, bottom: 60, left: 50 },
-        animated: true,
-      });
+      if (isSinglePlace(focus)) {
+        // Fitting bounds around one point zooms in as far as the map goes.
+        ref.current?.animateToRegion({ ...toCoord(focus[0]), latitudeDelta: 0.01, longitudeDelta: 0.01 });
+      } else {
+        ref.current?.fitToCoordinates(focus.map(toCoord), {
+          edgePadding: { top: 60, right: 50, bottom: 60, left: 50 },
+          animated: true,
+        });
+      }
     }, 250);
     return () => clearTimeout(t);
-  }, [points, currentHole, holes, start]);
+  }, [focusKey, mapReady]);
 
   if (points.length === 0) return <MapFallback start={start} holes={holes} height={height} emptyLabel={emptyLabel} />;
 
@@ -58,6 +66,7 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
         showsPointsOfInterests={false}
         showsCompass={false}
         toolbarEnabled={false}
+        onMapReady={() => setMapReady(true)}
         initialRegion={{
           latitude: points[0].lat,
           longitude: points[0].lng,
@@ -78,34 +87,58 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
             />
           );
         })}
-        {start && (
-          <Marker coordinate={toCoord(start)} anchor={{ x: 0.5, y: 0.5 }} title="Start" description={start.label}>
-            <View style={styles.start}>
-              <Text style={styles.startText}>GO</Text>
-            </View>
-          </Marker>
-        )}
+        {start && <StartMarker start={start} />}
         {holes.map((h) => {
-          const active = currentHole === h.number;
-          const done = currentHole !== undefined && h.number < currentHole;
-          return (
-            <Marker
-              key={h.venue.placeId}
-              coordinate={toCoord(h.venue)}
-              anchor={{ x: 0.5, y: 0.5 }}
-              title={`Hole ${h.number} · ${h.venue.name}`}
-              description={`Par ${h.par}`}
-              onPress={() => onSelectHole?.(h.number)}
-              tracksViewChanges={false}
-            >
-              <View style={[styles.pin, active && styles.pinActive, done && styles.pinDone]}>
-                <Text style={[styles.pinText, active && { color: colors.onLime }]}>{h.number}</Text>
-              </View>
-            </Marker>
-          );
+          const look = currentHole === h.number ? 'active' : currentHole !== undefined && h.number < currentHole ? 'done' : 'next';
+          // The look is part of the key, so a pin is re-snapshotted when the current hole moves on.
+          return <HoleMarker key={`hole-${h.number}-${look}`} hole={h} look={look} onPress={() => onSelectHole?.(h.number)} />;
         })}
       </MapView>
     </View>
+  );
+}
+
+/**
+ * Google Maps draws a custom marker from a snapshot of its view. Keep tracking the view while it first
+ * lays out (a snapshot taken too early is blank or clipped on Android), then stop, so the map isn't
+ * redrawing the marker on every frame. A marker whose look changes must be remounted to update.
+ */
+function useSnapshotTracking() {
+  const [tracking, setTracking] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setTracking(false), 500);
+    return () => clearTimeout(t);
+  }, []);
+  return tracking;
+}
+
+function StartMarker({ start }: { start: StartArea }) {
+  const tracksViewChanges = useSnapshotTracking();
+  return (
+    <Marker coordinate={toCoord(start)} anchor={{ x: 0.5, y: 0.5 }} title="Start" description={start.label} tracksViewChanges={tracksViewChanges}>
+      <View style={styles.start}>
+        <Text style={styles.startText}>GO</Text>
+      </View>
+    </Marker>
+  );
+}
+
+function HoleMarker({ hole, look, onPress }: { hole: Hole; look: 'active' | 'done' | 'next'; onPress: () => void }) {
+  const tracksViewChanges = useSnapshotTracking();
+  const active = look === 'active';
+  return (
+    <Marker
+      coordinate={toCoord(hole.venue)}
+      anchor={{ x: 0.5, y: 0.5 }}
+      title={`Hole ${hole.number} · ${hole.venue.name}`}
+      description={`Par ${hole.par}`}
+      onPress={onPress}
+      tracksViewChanges={tracksViewChanges}
+    >
+      <View style={[styles.pin, active && styles.pinActive, look === 'done' && styles.pinDone]}>
+        <Text style={[styles.pinText, active && { color: colors.onLime }]}>{hole.number}</Text>
+      </View>
+    </Marker>
   );
 }
 
