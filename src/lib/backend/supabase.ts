@@ -36,6 +36,28 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+/** Maps Supabase Auth error codes (AuthApiError.code) to our codes. */
+function authError(e: unknown): BackendError {
+  const code = (e as { code?: string })?.code;
+  switch (code) {
+    case 'otp_expired':
+      return new BackendError('INVALID_OTP');
+    case 'otp_disabled': // signInWithOtp with shouldCreateUser: false and no such user
+    case 'user_not_found':
+    case 'signup_disabled':
+      return new BackendError('NO_ACCOUNT');
+    case 'email_exists':
+      return new BackendError('EMAIL_IN_USE');
+    case 'email_address_invalid':
+    case 'validation_failed':
+      return new BackendError('INVALID_EMAIL');
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return new BackendError('RATE_LIMITED');
+  }
+  return toBackendError(e);
+}
+
 function toBackendError(e: unknown): BackendError {
   if (e instanceof BackendError) return e;
   const msg = (e as { message?: string })?.message ?? '';
@@ -183,9 +205,40 @@ export class SupabaseBackend implements Backend {
   }
 
   async linkEmail(email: string): Promise<void> {
-    // Converts the anonymous account into a permanent one once the email is confirmed.
-    const { error } = await this.client.auth.updateUser({ email });
-    if (error) throw toBackendError(error);
+    // Converts the anonymous account into a permanent one once the email is confirmed. Supabase
+    // sends the "Change email address" template; it must show {{ .Token }} (see README).
+    const { error } = await this.client.auth.updateUser({ email: email.trim().toLowerCase() });
+    if (error) throw authError(error);
+  }
+
+  async confirmLinkEmail(email: string, code: string): Promise<Profile> {
+    const { error } = await this.client.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: code.trim(),
+      type: 'email_change',
+    });
+    if (error) throw authError(error);
+    await this.client.auth.refreshSession();
+    const profile = await this.getProfile();
+    if (!profile) throw new BackendError('UNKNOWN');
+    return profile;
+  }
+
+  async sendLoginCode(email: string): Promise<void> {
+    // "Magic Link" template; it must show {{ .Token }} so the user gets a code, not only a link.
+    const { error } = await this.client.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: false },
+    });
+    if (error) throw authError(error);
+  }
+
+  async verifyLoginCode(email: string, code: string): Promise<Profile> {
+    const { error } = await this.client.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
+    if (error) throw authError(error);
+    const profile = await this.getProfile();
+    if (!profile) throw new BackendError('UNKNOWN');
+    return profile;
   }
 
   async signOut(): Promise<void> {

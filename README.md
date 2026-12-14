@@ -90,10 +90,12 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
 - Venues are **generated samples**, labelled `SAMPLE`. Walking times are straight-line **estimates**, labelled `≈`. Neither is ever presented as Google data.
 - Hosts get an "Add test player" button. Premium can be simulated, and the promo code `DEVPREMIUM` works.
 - Profile pictures are stored on the device as data URIs.
+- Email sign-in is simulated: no email is sent and the one-time code is always `123456`.
 
 ### Production setup
 
-1. Create a Supabase project. Enable **Anonymous sign-ins** (Auth → Providers) and email confirmations.
+1. Create a Supabase project. Enable **Anonymous sign-ins** and the **Email** provider (Auth → Providers), with email confirmations on.
+   Email sign-in uses one-time **codes**, not links, so the two email templates below must show `{{ .Token }}` (see [Email sign-in](#email-sign-in)).
 2. Apply the schema: `supabase link --project-ref <ref> && supabase db push`.
 3. In Google Cloud, enable **Places API (New)** and **Routes API**, and create a server key restricted to those APIs.
    The migrations also create the public `avatars` Storage bucket and its policies.
@@ -106,6 +108,31 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
    ```
 6. Copy `.env.example` to `.env.local` and fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. For Google map tiles, add a restricted `GOOGLE_MAPS_IOS_KEY` / `GOOGLE_MAPS_ANDROID_KEY`. For billing, add the RevenueCat public SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`.
 7. Google map tiles and store billing need a development build: `npx eas-cli@latest build --profile development` (profiles are in `eas.json`), or `npx expo run:ios` locally. Web shows a route schematic instead of map tiles, and says Premium is bought in the phone app.
+
+### Email sign-in
+
+Players start as anonymous guests. There are no passwords — email always works with a one-time code:
+
+| Flow | App call | Supabase sends template |
+|---|---|---|
+| Guest adds an email (account upgrade, same user id and history) | `updateUser({ email })` → `verifyOtp({ type: 'email_change' })` | **Change Email Address** |
+| Sign in on a new device | `signInWithOtp({ shouldCreateUser: false })` → `verifyOtp({ type: 'email' })` | **Magic Link** |
+
+In **Auth → Email Templates**, replace the link in both templates with the code, e.g.:
+
+```html
+<h2>Your Drink & Drive? code</h2>
+<p>Enter this code in the app:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:4px">{{ .Token }}</p>
+<p>It expires in 1 hour. If you didn't ask for it, ignore this email.</p>
+```
+
+Also check:
+
+- **Auth → Providers → Email**: *Email OTP Expiration* (default 3600 s) and *Email OTP Length* (the app accepts 6–10 digits).
+- **Auth → SMTP**: set a custom SMTP server. The built-in sender only allows a few emails per hour, and only to team members.
+- *Secure email change* only matters for accounts that already have an email; guests have none, so they get a single code.
+- New accounts are never created by email sign-in (`shouldCreateUser: false`). An unknown email gets "No account uses that email".
 
 ## Tests
 
