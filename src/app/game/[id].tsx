@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Celebration, celebrationFor, type CelebrationEvent } from '@/components/Celebration';
 import { LobbyGate } from '@/components/LobbyGate';
 import { GameMap } from '@/components/map/GameMap';
+import { GoogleMapsAttribution } from '@/components/map/GoogleMapsAttribution';
 import { DevModeTag } from '@/components/Screen';
 import { Leaderboard, Scorecard } from '@/components/Scoreboard';
 import { ScorePad } from '@/components/ScorePad';
@@ -22,6 +23,7 @@ import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
 import { lastLobby } from '@/lib/lastLobby';
 import { openWalkingDirections, venueTypeLabel } from '@/lib/maps';
+import { useVenueInfo } from '@/lib/venues';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { LobbyState, ScoreInput } from '@/lib/types';
 
@@ -102,6 +104,10 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
   const standings = useMemo(() => computeStandings(players, holes, scores, settings), [players, holes, scores, settings]);
   const current = holes.find((h) => h.number === lobby.currentHole)!;
   const next = holes.find((h) => h.number === lobby.currentHole + 1);
+  // Venue names are fetched live for the host only and shown only on the Play tab (no map there).
+  const info = useVenueInfo(lobby.id, [current, next].filter((h) => h !== undefined).map((h) => h.venue.placeId), isHost);
+  const currentInfo = info[current.venue.placeId];
+  const nextInfo = next ? info[next.venue.placeId] : undefined;
   const scoreHole = holes.find((h) => h.number === scoringHole) ?? current;
   const me = standings.find((s) => s.player.userId === profile?.id);
   const targetPlayer = players.find((p) => p.userId === target) ?? players.find((p) => p.userId === profile?.id)!;
@@ -218,13 +224,16 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                 <View style={{ flex: 1, gap: 4 }}>
                   <T variant="label">Now at</T>
                   <T variant="title" numberOfLines={2}>
-                    {current.venue.name}
+                    {currentInfo?.name ?? `Venue ${current.number}`}
                   </T>
-                  <T variant="small" numberOfLines={1}>
-                    {venueTypeLabel(current.venue.primaryType)}
-                    {current.venue.rating ? ` · ★ ${current.venue.rating.toFixed(1)}` : ''}
-                    {current.venue.address ? ` · ${current.venue.address}` : ''}
-                  </T>
+                  {currentInfo ? (
+                    <T variant="small" numberOfLines={1}>
+                      {venueTypeLabel(currentInfo.primaryType)}
+                      {currentInfo.address ? ` · ${currentInfo.address}` : ''}
+                    </T>
+                  ) : (
+                    <T variant="small">Directions opens it in Google Maps.</T>
+                  )}
                 </View>
                 {current.venue.source === 'sample' && <Pill label="SAMPLE" tone="amber" />}
               </Row>
@@ -238,6 +247,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                 />
                 <Button label="Course map" icon="map-outline" size="sm" variant="ghost" onPress={() => setTab('map')} />
               </Row>
+              {currentInfo && current.venue.source === 'google' && <GoogleMapsAttribution style={{ marginTop: space.sm }} />}
               {current.challenge && settings.options.challenges && (
                 <View style={styles.challenge}>
                   <Row gap={6}>
@@ -338,7 +348,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
               <View style={styles.next}>
                 <T variant="label">Up next · hole {next.number} · par {next.par}</T>
                 <T variant="heading" numberOfLines={1}>
-                  {next.venue.name}
+                  {nextInfo?.name ?? `Venue ${next.number}`}
                 </T>
                 {next.leg && (
                   <T variant="small">
@@ -346,6 +356,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                     {formatWalk(next.leg.durationSeconds)} · {formatDistance(next.leg.distanceMeters)}
                   </T>
                 )}
+                {nextInfo && next.venue.source === 'google' && <GoogleMapsAttribution />}
               </View>
             )}
           </>
@@ -368,14 +379,14 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                     </View>
                     <View style={{ flex: 1 }}>
                       <T variant="bodyStrong" numberOfLines={1} color={status === 'done' ? colors.textMuted : colors.text}>
-                        {h.venue.name}
+                        Hole {h.number}
                       </T>
                       <T variant="small">
                         Par {h.par}
                         {h.leg ? ` · ${h.leg.source === 'estimate' ? '≈ ' : ''}${formatWalk(h.leg.durationSeconds)}` : ''}
                       </T>
                     </View>
-                    <IconButton icon="navigate" label={`Directions to ${h.venue.name}`} size={36} onPress={() => openWalkingDirections(h.venue)} />
+                    <IconButton icon="navigate" label={`Directions to hole ${h.number}`} size={36} onPress={() => openWalkingDirections(h.venue)} />
                   </Row>
                 );
               })}

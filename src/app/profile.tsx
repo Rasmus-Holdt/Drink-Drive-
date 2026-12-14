@@ -3,7 +3,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { EmailCodeForm } from '@/components/EmailCodeForm';
 import { Field } from '@/components/Field';
+import { LegalLinks } from '@/components/Legal';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Avatar, Banner, Button, Card, Pill, Row, SectionLabel, T } from '@/components/ui';
@@ -22,11 +24,10 @@ export default function ProfileScreen() {
   const { profile, setProfile } = useSession();
   const toast = useToast();
   const [name, setName] = useState(profile?.displayName ?? '');
-  const [email, setEmail] = useState('');
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [saving, setSaving] = useState(false);
-  const [linking, setLinking] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -84,17 +85,9 @@ export default function ProfileScreen() {
     }
   };
 
-  const link = async () => {
-    setLinking(true);
-    try {
-      await backend.linkEmail(email.trim());
-      toast('Check your inbox to confirm your email', { tone: 'success', icon: 'mail' });
-      setEmail('');
-    } catch (e) {
-      toast((e as Error).message, { tone: 'error' });
-    } finally {
-      setLinking(false);
-    }
+  const linked = (p: typeof profile) => {
+    setProfile(p);
+    toast('Email confirmed — your account is saved', { tone: 'success', icon: 'checkmark-circle' });
   };
 
   const signOut = async () => {
@@ -106,6 +99,29 @@ export default function ProfileScreen() {
     await lastLobby.clear();
     setProfile(null);
     router.replace('/');
+  };
+
+  const deleteAccount = async () => {
+    const ok = await confirm(
+      'Delete your account?',
+      'This permanently deletes your profile, profile picture, email and your scores. Games you host are handed to another player so their history stays. ' +
+        (profile.isPremium ? 'A store subscription is not cancelled automatically — cancel it in the App Store or Google Play. ' : '') +
+        'This cannot be undone.',
+      'Delete account',
+      true,
+    );
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await backend.deleteAccount();
+      await lastLobby.clear();
+      setProfile(null);
+      toast('Your account has been deleted', { tone: 'success' });
+      router.replace('/');
+    } catch (e) {
+      toast((e as Error).message, { tone: 'error' });
+      setDeleting(false);
+    }
   };
 
   const wins = history?.filter((h) => h.myRank === 1).length ?? 0;
@@ -210,15 +226,32 @@ export default function ProfileScreen() {
 
       <SectionLabel>Account</SectionLabel>
       {config.devMode ? (
-        <Banner tone="amber" icon="flask-outline" title="Dev mode" body="Your profile and games are stored on this device. Connect Supabase for real accounts." />
-      ) : profile.isAnonymous ? (
+        <Banner
+          tone="amber"
+          icon="flask-outline"
+          title="Dev mode"
+          body="Your profile and games are stored on this device. Email sign-in is simulated: no email is sent and the code is always 123456."
+          style={{ marginBottom: space.md }}
+        />
+      ) : null}
+      {profile.isAnonymous ? (
         <Card>
           <T variant="bodyStrong">Keep your history</T>
           <T variant="small" style={{ marginBottom: space.md }}>
-            Add an email to turn this guest account into a permanent one and sign in on other devices.
+            Add an email to turn this guest account into a permanent one. We email you a code to confirm it; after that you can sign in on other devices.
           </T>
-          <Field placeholder="you@example.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-          <Button label="Add email" size="md" onPress={link} loading={linking} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} style={{ marginTop: space.md }} />
+          <EmailCodeForm
+            sendLabel="Send code"
+            confirmLabel="Confirm email"
+            sendCode={(e) => backend.linkEmail(e)}
+            verifyCode={(e, code) => backend.confirmLinkEmail(e, code)}
+            onVerified={linked}
+          />
+          <Pressable onPress={() => router.push({ pathname: '/sign-in', params: { next: 'profile' } })} accessibilityRole="button" hitSlop={8} style={{ marginTop: space.lg }}>
+            <T variant="small" color={colors.textMuted}>
+              Already have an account? <T variant="small" color={colors.lime}>Sign in</T>
+            </T>
+          </Pressable>
         </Card>
       ) : (
         <Card>
@@ -229,6 +262,10 @@ export default function ProfileScreen() {
       <View style={{ marginTop: space.lg, gap: space.sm }}>
         <Button label={profile.isPremium ? 'Premium details' : 'Get Premium'} icon="sparkles" variant="secondary" onPress={() => router.push('/premium')} />
         <Button label="Sign out" icon="log-out-outline" variant="danger" onPress={signOut} />
+        <Button label="Delete account" icon="trash-outline" variant="ghost" size="md" onPress={deleteAccount} loading={deleting} testID="delete-account" />
+      </View>
+      <View style={{ marginTop: space.lg }}>
+        <LegalLinks align="center" />
       </View>
     </Screen>
   );

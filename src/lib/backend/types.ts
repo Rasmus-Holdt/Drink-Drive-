@@ -8,7 +8,9 @@ import type {
   ScoreInput,
   StartArea,
   Venue,
+  VenueInfo,
   VenueMix,
+  VenueResult,
 } from '../types';
 
 export type BackendMode = 'supabase' | 'dev';
@@ -16,7 +18,6 @@ export type BackendMode = 'supabase' | 'dev';
 export interface VenueSearch extends LatLng {
   radius: number;
   mix: VenueMix;
-  minRating: number;
 }
 
 /** Codes thrown by the backend so the UI can show friendly messages. */
@@ -38,6 +39,10 @@ export type BackendErrorCode =
   | 'RATE_LIMITED'
   | 'IMAGE_TOO_LARGE'
   | 'PURCHASE_CANCELLED'
+  | 'INVALID_OTP'
+  | 'NO_ACCOUNT'
+  | 'EMAIL_IN_USE'
+  | 'INVALID_EMAIL'
   | 'NETWORK'
   | 'UNKNOWN';
 
@@ -82,6 +87,14 @@ export function friendlyMessage(code: BackendErrorCode): string {
       return 'In-app purchases are not configured for this build yet.';
     case 'PURCHASE_CANCELLED':
       return 'Purchase cancelled.';
+    case 'INVALID_OTP':
+      return 'That code is wrong or has expired. Check the latest email or send a new code.';
+    case 'NO_ACCOUNT':
+      return 'No account uses that email. Play as a guest and add your email in your profile.';
+    case 'EMAIL_IN_USE':
+      return 'That email already belongs to an account. Sign in with it instead.';
+    case 'INVALID_EMAIL':
+      return "That doesn't look like a valid email address.";
     case 'INVALID_PROMO':
       return "That code isn't valid.";
     case 'MAPS_UNAVAILABLE':
@@ -111,8 +124,17 @@ export interface Backend {
   /** Sets the profile picture from a square JPEG (base64, no data: prefix). */
   setAvatar(jpegBase64: string): Promise<Profile>;
   removeAvatar(): Promise<Profile>;
+  /** Guest → permanent account, step 1: emails a confirmation code to the new address. */
   linkEmail(email: string): Promise<void>;
+  /** Step 2: confirms the address with the emailed code. Keeps the same user id and history. */
+  confirmLinkEmail(email: string, code: string): Promise<Profile>;
+  /** Sign in to an existing account, step 1: emails a one-time code. Never creates an account. */
+  sendLoginCode(email: string): Promise<void>;
+  /** Step 2: signs in with the code. Replaces the current session (a guest session is left behind). */
+  verifyLoginCode(email: string, code: string): Promise<Profile>;
   signOut(): Promise<void>;
+  /** Permanently deletes the account, its profile pictures and the player's own scores. */
+  deleteAccount(): Promise<void>;
   onAuthChange(cb: () => void): () => void;
 
   // Lobby lifecycle
@@ -132,9 +154,14 @@ export interface Backend {
   listHistory(): Promise<HistoryItem[]>;
 
   // Maps (proxied server-side in production)
-  searchVenues(params: VenueSearch): Promise<Venue[]>;
+  /** Venue search for the host while planning. Results (names etc.) stay in memory only. */
+  searchVenues(params: VenueSearch): Promise<VenueResult[]>;
+  /** Start-point search. The labels are Google content: show them, never store them. */
   searchStartArea(query: string, near?: LatLng): Promise<StartArea[]>;
+  /** Walking paths between consecutive points; distance and time are derived from the path. */
   walkingRoute(points: LatLng[]): Promise<RouteLeg[]>;
+  /** Live venue details for the host of a lobby (names are never stored). Max 40 ids. */
+  venueInfo(lobbyId: string, placeIds: string[]): Promise<Record<string, VenueInfo>>;
 
   // Premium
   purchasePremium(): Promise<Profile>;

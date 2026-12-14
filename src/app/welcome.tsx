@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Field } from '@/components/Field';
+import { LegalLinks } from '@/components/Legal';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Avatar, Button, Row, T } from '@/components/ui';
@@ -93,6 +94,21 @@ export default function Welcome() {
           ? 'Dev mode: your profile is stored on this device only.'
           : 'We create a guest account for you. Add an email later in your profile to keep your history across devices.'}
       </T>
+      <Pressable
+        onPress={() => router.push({ pathname: '/sign-in', params: next ? { next } : {} })}
+        accessibilityRole="button"
+        hitSlop={8}
+        style={{ marginTop: space.lg, alignSelf: 'flex-start' }}
+        testID="welcome-sign-in"
+      >
+        <T variant="small" color={colors.lime}>
+          Already have an account? Sign in with email
+        </T>
+      </Pressable>
+      <T variant="small" color={colors.textFaint} style={{ marginTop: space.xl, marginBottom: space.xs }}>
+        By continuing you accept the terms and confirm you are of legal drinking age.
+      </T>
+      <LegalLinks />
     </Screen>
   );
 }

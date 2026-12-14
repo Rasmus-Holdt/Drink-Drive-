@@ -5,7 +5,9 @@ import { AppState, Platform } from 'react-native';
 
 import { billing } from '../billing';
 import { config } from '../config';
-import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue } from '../types';
+import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue, VenueInfo, VenueResult } from '../types';
+import { storableHole, storableVenue, withLegMetrics } from '../venueStorage';
+import { lobbyChannelTopic } from './realtime';
 import { BackendError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
 
 const KNOWN_CODES: BackendErrorCode[] = [
@@ -33,6 +35,28 @@ function base64ToBytes(b64: string): Uint8Array {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
+}
+
+/** Maps Supabase Auth error codes (AuthApiError.code) to our codes. */
+function authError(e: unknown): BackendError {
+  const code = (e as { code?: string })?.code;
+  switch (code) {
+    case 'otp_expired':
+      return new BackendError('INVALID_OTP');
+    case 'otp_disabled': // signInWithOtp with shouldCreateUser: false and no such user
+    case 'user_not_found':
+    case 'signup_disabled':
+      return new BackendError('NO_ACCOUNT');
+    case 'email_exists':
+      return new BackendError('EMAIL_IN_USE');
+    case 'email_address_invalid':
+    case 'validation_failed':
+      return new BackendError('INVALID_EMAIL');
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return new BackendError('RATE_LIMITED');
+  }
+  return toBackendError(e);
 }
 
 function toBackendError(e: unknown): BackendError {
@@ -78,7 +102,7 @@ export class SupabaseBackend implements Backend {
     if (error) {
       if (error instanceof FunctionsHttpError) {
         const payload = await error.context.json().catch(() => ({}));
-        throw toBackendError({ message: payload?.error ?? 'MAPS_UNAVAILABLE' });
+        throw toBackendError({ message: payload?.error ?? (fn === 'places' || fn === 'walking-route' ? 'MAPS_UNAVAILABLE' : 'UNKNOWN') });
       }
       throw toBackendError(error);
     }
@@ -182,13 +206,50 @@ export class SupabaseBackend implements Backend {
   }
 
   async linkEmail(email: string): Promise<void> {
-    // Converts the anonymous account into a permanent one once the email is confirmed.
-    const { error } = await this.client.auth.updateUser({ email });
-    if (error) throw toBackendError(error);
+    // Converts the anonymous account into a permanent one once the email is confirmed. Supabase
+    // sends the "Change email address" template; it must show {{ .Token }} (see README).
+    const { error } = await this.client.auth.updateUser({ email: email.trim().toLowerCase() });
+    if (error) throw authError(error);
+  }
+
+  async confirmLinkEmail(email: string, code: string): Promise<Profile> {
+    const { error } = await this.client.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: code.trim(),
+      type: 'email_change',
+    });
+    if (error) throw authError(error);
+    await this.client.auth.refreshSession();
+    const profile = await this.getProfile();
+    if (!profile) throw new BackendError('UNKNOWN');
+    return profile;
+  }
+
+  async sendLoginCode(email: string): Promise<void> {
+    // "Magic Link" template; it must show {{ .Token }} so the user gets a code, not only a link.
+    const { error } = await this.client.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: false },
+    });
+    if (error) throw authError(error);
+  }
+
+  async verifyLoginCode(email: string, code: string): Promise<Profile> {
+    const { error } = await this.client.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
+    if (error) throw authError(error);
+    const profile = await this.getProfile();
+    if (!profile) throw new BackendError('UNKNOWN');
+    return profile;
   }
 
   async signOut(): Promise<void> {
     await this.client.auth.signOut();
+  }
+
+  async deleteAccount(): Promise<void> {
+    await this.invoke('delete-account', { confirm: 'DELETE' });
+    // The user no longer exists server-side; just drop the local session.
+    await this.client.auth.signOut({ scope: 'local' });
   }
 
   onAuthChange(cb: () => void): () => void {
@@ -221,11 +282,13 @@ export class SupabaseBackend implements Backend {
     return {
       ...state,
       players: state.players.map(({ avatarPath, ...p }) => ({ ...p, avatarUrl: this.avatarUrl(avatarPath) })),
+      // Only the walking path is stored; distance and time are measured along it.
+      holes: state.holes.map((h) => ({ ...h, leg: withLegMetrics(h.leg) })),
     };
   }
 
   subscribeLobby(lobbyId: string, onChange: () => void): () => void {
-    const channel = this.client.channel(`lobby:${lobbyId}`);
+    const channel = this.client.channel(lobbyChannelTopic(lobbyId));
     const filters: [string, string][] = [
       ['lobbies', `id=eq.${lobbyId}`],
       ['lobby_players', `lobby_id=eq.${lobbyId}`],
@@ -240,7 +303,7 @@ export class SupabaseBackend implements Backend {
       if (status === 'SUBSCRIBED') onChange();
     });
     return () => {
-      this.client.removeChannel(channel);
+      void this.client.removeChannel(channel);
     };
   }
 
@@ -249,7 +312,8 @@ export class SupabaseBackend implements Backend {
   }
 
   async setRoute(lobbyId: string, holes: HoleInput[], alternates: Venue[]) {
-    await this.rpc('set_route', { p_lobby: lobbyId, p_holes: holes, p_candidates: alternates });
+    // The server strips these again; never send names, ratings or Google durations to storage.
+    await this.rpc('set_route', { p_lobby: lobbyId, p_holes: holes.map(storableHole), p_candidates: alternates.map(storableVenue) });
   }
 
   async clearRoute(lobbyId: string) {
@@ -285,9 +349,14 @@ export class SupabaseBackend implements Backend {
   }
 
   // ── Maps (server-side proxies) ───────────────────────────────
-  async searchVenues(params: VenueSearch): Promise<Venue[]> {
-    const data = await this.invoke<{ venues: Venue[] }>('places', { action: 'nearby', ...params });
+  async searchVenues(params: VenueSearch): Promise<VenueResult[]> {
+    const data = await this.invoke<{ venues: VenueResult[] }>('places', { action: 'nearby', ...params });
     return data.venues;
+  }
+
+  async venueInfo(lobbyId: string, placeIds: string[]): Promise<Record<string, VenueInfo>> {
+    const data = await this.invoke<{ info: Record<string, VenueInfo> }>('places', { action: 'details', lobbyId, placeIds });
+    return data.info;
   }
 
   async searchStartArea(query: string, near?: LatLng): Promise<StartArea[]> {
@@ -296,8 +365,9 @@ export class SupabaseBackend implements Backend {
   }
 
   async walkingRoute(points: LatLng[]): Promise<RouteLeg[]> {
+    // The function returns only the walking path; distance and time are measured along it.
     const data = await this.invoke<{ legs: RouteLeg[] }>('walking-route', { points });
-    return data.legs;
+    return data.legs.map((leg) => withLegMetrics(leg)!);
   }
 
   // ── Premium ───────────────────────────────────────────────────

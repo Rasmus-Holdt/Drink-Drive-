@@ -5,14 +5,18 @@ import Svg, { Circle, Defs, G, Line, Pattern, Polyline, Rect, Text as SvgText } 
 import { decodePolyline } from '@/lib/game/route';
 import { colors, fonts, radius } from '@/lib/theme';
 import type { LatLng } from '@/lib/types';
+import { hasCoords } from '@/lib/venueStorage';
 import { T } from '../ui';
+import { GoogleMapsAttribution } from './GoogleMapsAttribution';
 import type { GameMapProps } from './types';
 
 /**
  * Schematic route view: the real coordinates and walking polylines projected onto a grid.
  * Used on web (react-native-maps is native-only) and when there is nothing to show yet.
  */
-export function MapFallback({ start, holes, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
+export function MapFallback({ start, holes: allHoles, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
+  // Coordinates are deleted after 30 days (Google terms); such holes can't be drawn.
+  const holes = useMemo(() => allHoles.filter((h) => hasCoords(h.venue)), [allHoles]);
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
 
@@ -133,7 +137,7 @@ export function MapFallback({ start, holes, currentHole, height = 260, onSelectH
             return (
               <Pressable
                 key={h.venue.placeId}
-                accessibilityLabel={`Hole ${h.number}, ${h.venue.name}`}
+                accessibilityLabel={`Hole ${h.number}`}
                 onPress={() => onSelectHole(h.number)}
                 style={{ position: 'absolute', left: p.x - 20, top: p.y - 20, width: 40, height: 40 }}
               />
@@ -153,6 +157,11 @@ export function MapFallback({ start, holes, currentHole, height = 260, onSelectH
           ROUTE SCHEMATIC
         </T>
       </View>
+      {holes.some((h) => h.venue.source === 'google') || holes.some((h) => h.leg?.source === 'google') ? (
+        <View style={styles.attribution} pointerEvents="none">
+          <GoogleMapsAttribution />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -166,6 +175,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D0F12',
   },
   empty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  attribution: { position: 'absolute', right: 10, bottom: 8, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, backgroundColor: 'rgba(7,8,10,0.8)' },
   tag: {
     position: 'absolute',
     right: 10,

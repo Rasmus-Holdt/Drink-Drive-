@@ -9,7 +9,9 @@ export const config = {
   supabaseAnonKey: anonKey,
   /** Without Supabase credentials the app runs in a clearly-labelled local DEV MODE. */
   devMode: !url || !anonKey,
-  nativeGoogleMaps: Boolean(Constants.expoConfig?.extra?.nativeGoogleMaps),
+  /** Google map tiles need a key per platform; without one the app shows the route schematic. */
+  googleMapsIos: Boolean(Constants.expoConfig?.extra?.googleMapsIos),
+  googleMapsAndroid: Boolean(Constants.expoConfig?.extra?.googleMapsAndroid),
   /** RevenueCat public SDK keys (safe to ship). Without them the Upgrade button says billing isn't set up. */
   revenueCatIosKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim() ?? '',
   revenueCatAndroidKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY?.trim() ?? '',

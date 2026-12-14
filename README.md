@@ -90,10 +90,12 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
 - Venues are **generated samples**, labelled `SAMPLE`. Walking times are straight-line **estimates**, labelled `≈`. Neither is ever presented as Google data.
 - Hosts get an "Add test player" button. Premium can be simulated, and the promo code `DEVPREMIUM` works.
 - Profile pictures are stored on the device as data URIs.
+- Email sign-in is simulated: no email is sent and the one-time code is always `123456`.
 
 ### Production setup
 
-1. Create a Supabase project. Enable **Anonymous sign-ins** (Auth → Providers) and email confirmations.
+1. Create a Supabase project. Enable **Anonymous sign-ins** and the **Email** provider (Auth → Providers), with email confirmations on.
+   Email sign-in uses one-time **codes**, not links, so the two email templates below must show `{{ .Token }}` (see [Email sign-in](#email-sign-in)).
 2. Apply the schema: `supabase link --project-ref <ref> && supabase db push`.
 3. In Google Cloud, enable **Places API (New)** and **Routes API**, and create a server key restricted to those APIs.
    The migrations also create the public `avatars` Storage bucket and its policies.
@@ -102,10 +104,49 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
    ```bash
    supabase secrets set GOOGLE_MAPS_SERVER_KEY=... PREMIUM_PROMO_CODES=LAUNCH2027 \
      REVENUECAT_SECRET_KEY=sk_... REVENUECAT_WEBHOOK_AUTH=<the header value> REVENUECAT_ENTITLEMENT_ID=premium
-   supabase functions deploy places walking-route redeem-premium sync-premium revenuecat-webhook
+   supabase functions deploy places walking-route redeem-premium sync-premium revenuecat-webhook delete-account
    ```
-6. Copy `.env.example` to `.env.local` and fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. For Google map tiles, add a restricted `GOOGLE_MAPS_IOS_KEY` / `GOOGLE_MAPS_ANDROID_KEY`. For billing, add the RevenueCat public SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`.
+6. Copy `.env.example` to `.env.local` and fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. For Google map tiles, add a restricted `GOOGLE_MAPS_IOS_KEY` / `GOOGLE_MAPS_ANDROID_KEY`. Each platform checks its own key: without it, that platform shows the route schematic. Google places are never drawn on Apple Maps (Google Maps Platform terms), and wherever they appear without a Google map the app shows the "Google Maps" attribution. For billing, add the RevenueCat public SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`.
 7. Google map tiles and store billing need a development build: `npx eas-cli@latest build --profile development` (profiles are in `eas.json`), or `npx expo run:ios` locally. Web shows a route schematic instead of map tiles, and says Premium is bought in the phone app.
+
+### Email sign-in
+
+Players start as anonymous guests. There are no passwords — email always works with a one-time code:
+
+| Flow | App call | Supabase sends template |
+|---|---|---|
+| Guest adds an email (account upgrade, same user id and history) | `updateUser({ email })` → `verifyOtp({ type: 'email_change' })` | **Change Email Address** |
+| Sign in on a new device | `signInWithOtp({ shouldCreateUser: false })` → `verifyOtp({ type: 'email' })` | **Magic Link** |
+
+In **Auth → Email Templates**, replace the link in both templates with the code, e.g.:
+
+```html
+<h2>Your Drink & Drive? code</h2>
+<p>Enter this code in the app:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:4px">{{ .Token }}</p>
+<p>It expires in 1 hour. If you didn't ask for it, ignore this email.</p>
+```
+
+Also check:
+
+- **Auth → Providers → Email**: *Email OTP Expiration* (default 3600 s) and *Email OTP Length* (the app accepts 6–10 digits).
+- **Auth → SMTP**: set a custom SMTP server. The built-in sender only allows a few emails per hour, and only to team members.
+- *Secure email change* only matters for accounts that already have an email; guests have none, so they get a single code.
+- New accounts are never created by email sign-in (`shouldCreateUser: false`). An unknown email gets "No account uses that email".
+
+### Google Maps content rules
+
+The Google Cloud project bills to an EEA address, so the EEA Google Maps Platform terms apply (migration `20261215020000_google_maps_content.sql`, `src/lib/venues.ts`):
+
+- **Stored:** only the Google place ID (forever) and coordinates (start point, venues, walking paths) for at most 30 days. `set_route` strips everything else server-side; `purge_expired_geo()` runs daily via `pg_cron` and deletes coordinates after 29 days. Check in the dashboard (Integrations → Cron) that the job `purge-expired-google-coordinates` exists.
+- **Not stored:** names, addresses, types, Maps links, Routes distance/duration. Walking distance and time are measured along the stored path by the app.
+- **Live names:** only the host's phone fetches venue names (`places` action `details`, Place Details Pro), kept in memory. Other players see "Venue 3" and use Directions.
+- **Never names with a map:** the map shows numbered pins only. The route screen switches between "Holes" (names) and "Map"; the game shows names on the Play tab and the map on the Map tab.
+- **No ratings:** Nearby Search requests no rating fields, so it bills as Nearby Search Pro; the minimum-rating setting is gone.
+
+### Privacy policy and terms
+
+Drafts live in `src/lib/legal.ts` and render at `/privacy` and `/terms` (in the app and on web). Fill in the placeholders at the top of that file (owner, contact email, Supabase region); until then the pages show a "Draft" banner. Have the texts reviewed before release. The web build is a single-page app, so the host must serve `index.html` for `/privacy` and `/terms`; those URLs go into App Store Connect and Google Play Console.
 
 ## Tests
 
@@ -128,6 +169,14 @@ npm test             # logic tests + database tests
 - bans after a kick, the new par ranges per difficulty
 - profile-picture paths and Storage folder policies
 - per-user rate limits
+- profiles expose only public columns (no `premium_source` / promo codes)
+- account deletion: hosted lobbies pass to another player, other players' history and scores survive, `entered_by` is cleared, bans stay
+
+`tests/realtime.test.mjs` checks that several screens can watch the same lobby at once (the "Plan route" crash).
+
+### Account deletion
+
+Profile → **Delete account** calls the `delete-account` Edge Function. It removes the user's files in the `avatars` bucket, deletes the RevenueCat customer (if `REVENUECAT_SECRET_KEY` is set) and then the auth user. The database cascade removes the profile and the player's own lobby rows and scores. A `before delete` trigger on `profiles` hands every lobby the user hosts to the longest-standing other player (or deletes it if nobody else is in it), so deleting from the Supabase dashboard is safe too. A store subscription is not cancelled: the app tells Premium users to cancel it in the App Store / Google Play.
 
 ## Known gaps / next steps
 

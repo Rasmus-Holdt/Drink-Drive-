@@ -59,9 +59,10 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/logic.test.ts && node tests/db.test.mjs",
+    "test": "tsx tests/logic.test.ts && node tests/realtime.test.mjs && node tests/db.test.mjs",
     "test:logic": "tsx tests/logic.test.ts",
-    "test:db": "node tests/db.test.mjs"
+    "test:db": "node tests/db.test.mjs",
+    "test:realtime": "node tests/realtime.test.mjs"
   },
   "private": true
 }
