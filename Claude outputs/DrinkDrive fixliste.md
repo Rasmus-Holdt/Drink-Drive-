@@ -9,6 +9,8 @@
 ## Først
 0. Repoet har ingen commits. Tjek at ingen nøgler eller .env-filer kommer med, og lav det første commit.
 
+0b. **Crash ved "Plan route" (tag den først efter commit).** `cannot add postgres_changes callbacks for realtime:lobby:<id> after subscribe()`. Sandsynlig årsag: flere skærme (lobby og route) kalder `useLobby(id)` samtidig, og `subscribeLobby` i `src/lib/backend/supabase.ts` bruger samme kanalnavn `lobby:<id>`, så Supabase genbruger en kanal, der allerede er subscribed. Giv hvert abonnement sit eget kanalnavn, eller del én kanal med referencetælling. Test at gå frem og tilbage mellem lobby, route og settings, og at live-opdateringer stadig virker bagefter.
+
 ## Fejl og sikkerhed
 1. **Promokoder kan læses af alle.** `profiles.premium_source` indeholder `promo:KODE`, og select-policyen på `profiles` tillader alle indloggede (også gæster) at læse alt. Begræns select-rettigheden til `id, display_name, avatar_color, avatar_path, is_premium`. Tilføj en test i `tests/db.test.mjs`.
 2. **Login mangler.** `linkEmail` findes, men man kan ikke logge ind igen. Lav login med email og engangskode (`signInWithOtp` / `verifyOtp`), og brug også kode til at bekræfte emailen, når en gæstekonto opgraderes. Fortæl mig, hvad jeg skal ændre i Supabase' email-skabeloner.
