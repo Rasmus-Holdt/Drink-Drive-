@@ -169,7 +169,10 @@ Drafts live in `src/lib/legal.ts` and render at `/privacy` and `/terms` (in the 
 npm run typecheck
 npm run lint
 npm test             # logic tests + database tests
+npm run test:e2e     # browser test in dev mode: host + guest, fails if the game screen jumps
 ```
+
+`test:e2e` starts its own dev-mode web server (or uses `E2E_URL`) and needs a Playwright Chromium: `npx playwright-core install chromium-headless-shell`, or point `E2E_CHROMIUM` at Chrome/Chromium.
 
 `tests/db.test.mjs` runs the real migrations in PGlite (Postgres compiled to WASM) with a stubbed `auth` schema and Supabase's default table grants, so what the migrations lock down is what gets tested. It plays a full game as three users and checks:
 
