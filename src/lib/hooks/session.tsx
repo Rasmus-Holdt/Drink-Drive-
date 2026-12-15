@@ -6,6 +6,11 @@ import { clearLobbyCache } from './useLobby';
 
 interface SessionValue {
   ready: boolean;
+  /**
+   * The profile couldn't be loaded at start-up (no connection). Not the same as signed out: showing
+   * the welcome screen here would start a second guest and strand the first one's games.
+   */
+  offline: boolean;
   profile: Profile | null;
   refresh: () => Promise<Profile | null>;
   setProfile: (p: Profile | null) => void;
@@ -14,26 +19,28 @@ interface SessionValue {
 const SessionContext = createContext<SessionValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [profile, setProfile] = useState<Profile | null>(null);
 
-  const refresh = useCallback(async () => {
-    try {
-      const p = await backend.getProfile();
-      setProfile(p);
-      return p;
-    } catch {
-      return null;
-    } finally {
-      setReady(true);
-    }
-  }, []);
+  const refresh = useCallback(
+    () =>
+      backend.getProfile().then(
+        (p) => {
+          setProfile(p);
+          setStatus('ready');
+          return p;
+        },
+        () => {
+          // Once the app is running, a failed refresh keeps the profile we have.
+          setStatus((s) => (s === 'ready' ? 'ready' : 'offline'));
+          return null;
+        },
+      ),
+    [],
+  );
 
   useEffect(() => {
-    backend
-      .getProfile()
-      .then(setProfile, () => setProfile(null))
-      .finally(() => setReady(true));
+    refresh();
     return backend.onAuthChange(() => {
       refresh();
     });
@@ -48,7 +55,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   return (
-    <SessionContext.Provider value={{ ready, profile, refresh, setProfile }}>{children}</SessionContext.Provider>
+    <SessionContext.Provider value={{ ready: status !== 'loading', offline: status === 'offline', profile, refresh, setProfile }}>
+      {children}
+    </SessionContext.Provider>
   );
 }
 

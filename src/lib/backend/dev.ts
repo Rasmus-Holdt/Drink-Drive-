@@ -251,6 +251,9 @@ export class DevBackend implements Backend {
   }
 
   async signIn(displayName: string, avatarColor: string): Promise<Profile> {
+    // Like the real backend: an existing session is reused, never replaced by a second guest.
+    const existing = await getSessionUser();
+    if (existing && (await loadDb()).profiles[existing]) return this.updateProfile({ displayName, avatarColor });
     const db = await loadDb();
     const id = uuid();
     db.profiles[id] = { id, displayName: displayName.trim().slice(0, 24), avatarColor, isPremium: false };

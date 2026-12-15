@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Offline } from '@/components/Offline';
 import { ToastProvider } from '@/components/Toast';
 import { SessionProvider, useSession } from '@/lib/hooks/session';
 import { colors } from '@/lib/theme';
@@ -24,7 +25,7 @@ const theme = {
 };
 
 function Navigator() {
-  const { ready } = useSession();
+  const { ready, offline } = useSession();
   const [fontsLoaded] = useFonts({
     Unbounded_600SemiBold,
     Unbounded_800ExtraBold,
@@ -41,6 +42,7 @@ function Navigator() {
   }, [fontsLoaded, ready]);
 
   if (!fontsLoaded || !ready) return null;
+  if (offline) return <Offline />;
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'fade_from_bottom' }}>

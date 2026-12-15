@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient, FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, FunctionsHttpError, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
 import { billing } from '../billing';
@@ -130,8 +130,11 @@ export class SupabaseBackend implements Backend {
   }
 
   // ── Auth & profile ────────────────────────────────────────────
+  /** null only when nobody is signed in. A connection problem throws NETWORK instead. */
   async getProfile(): Promise<Profile | null> {
-    const { data } = await this.client.auth.getSession();
+    const { data, error: sessionError } = await this.client.auth.getSession();
+    // A token refresh that couldn't reach the server is not a sign-out: the session is still stored.
+    if (sessionError && isAuthRetryableFetchError(sessionError)) throw new BackendError('NETWORK');
     const user = data.session?.user;
     if (!user) return null;
     const { data: row, error } = await this.client
@@ -153,6 +156,10 @@ export class SupabaseBackend implements Backend {
   }
 
   async signIn(displayName: string, avatarColor: string): Promise<Profile> {
+    // Never start a second guest on top of an existing session: that would orphan the first one's
+    // history and lobby seats. Reuse it and just set the name and colour.
+    const { data } = await this.client.auth.getSession();
+    if (data.session) return this.updateProfile({ displayName, avatarColor });
     const { error } = await this.client.auth.signInAnonymously({
       options: { data: { display_name: displayName, avatar_color: avatarColor } },
     });
