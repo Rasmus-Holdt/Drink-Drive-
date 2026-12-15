@@ -86,18 +86,23 @@ function Game({ state, reload, offline }: { state: LobbyState; reload: () => Pro
   const [advancing, setAdvancing] = useState(false);
   const [party, setParty] = useState<CelebrationEvent[]>([]);
 
-  // Follow the host when they move to the next hole.
+  // Follow the host when they move to the next hole, unless you were still on the old hole without
+  // a score: then you stay there (so a tap in flight doesn't land on the new hole) and get a banner.
   const prevHole = useRef(lobby.currentHole);
   useEffect(() => {
-    if (lobby.currentHole !== prevHole.current) {
-      const back = lobby.currentHole < prevHole.current;
-      prevHole.current = lobby.currentHole;
+    if (lobby.currentHole === prevHole.current) return;
+    const from = prevHole.current;
+    const back = lobby.currentHole < from;
+    prevHole.current = lobby.currentHole;
+    const unscored = !scores.some((s) => s.holeNumber === from && s.userId === profile?.id);
+    const stay = !isHost && !back && scoringHole === from && unscored;
+    if (!stay) {
       setScoringHole(lobby.currentHole);
       setTarget(profile?.id ?? '');
-      haptic('success');
-      toast(back ? `Back to hole ${lobby.currentHole}` : `On to hole ${lobby.currentHole}!`, { icon: 'flag', tone: back ? 'default' : 'success' });
     }
-  }, [lobby.currentHole, profile?.id, toast]);
+    haptic('success');
+    toast(back ? `Back to hole ${lobby.currentHole}` : `On to hole ${lobby.currentHole}!`, { icon: 'flag', tone: back ? 'default' : 'success' });
+  }, [lobby.currentHole, profile?.id, toast, isHost, scores, scoringHole]);
 
   // Announce scores as they land. Your own birdie or better fills the screen; someone else's is a
   // banner that doesn't block taps; anything else is a toast. A hole is only celebrated when the
@@ -350,6 +355,16 @@ function Game({ state, reload, offline }: { state: LobbyState; reload: () => Pro
 
                   {/* Score entry */}
                   <SectionLabel>Score</SectionLabel>
+                  {!isHost && scoringHole < lobby.currentHole && (
+                    <View style={styles.behind}>
+                      <T variant="small" color={colors.text} style={{ flex: 1 }}>
+                        {scores.some((x) => x.holeNumber === scoringHole && x.userId === profile?.id)
+                          ? `Hole ${scoringHole} is saved. The host is on hole ${lobby.currentHole}.`
+                          : `The host moved to hole ${lobby.currentHole}. Enter hole ${scoringHole} first.`}
+                      </T>
+                      <Button label={`Hole ${lobby.currentHole}`} icon="arrow-forward" size="sm" variant="secondary" onPress={() => setScoringHole(lobby.currentHole)} testID="go-to-current-hole" />
+                    </View>
+                  )}
                   <View style={styles.panel}>
                     {lobby.currentHole > 1 && (
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: space.md }}>
@@ -539,6 +554,17 @@ function HeaderStat({ label, value, color = colors.text }: { label: string; valu
 
 const styles = StyleSheet.create({
   hidden: { display: 'none' },
+  behind: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    marginBottom: space.md,
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.amberTint,
+    borderWidth: 1,
+    borderColor: 'rgba(255,181,71,0.3)',
+  },
   offline: { marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.amberTint },
   header: { paddingHorizontal: space.xl, paddingBottom: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   holeBig: { fontFamily: fonts.display, fontSize: 54, lineHeight: 58, color: colors.text, letterSpacing: -2 },
