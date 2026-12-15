@@ -1,4 +1,13 @@
-import type { PlaceSuggestion } from './types';
+import { config } from './config';
+import type { PlaceSuggestion, StartArea } from './types';
+
+/** Label of a start picked with "Use my location": the device's own position, not Google data. */
+export const MY_LOCATION_LABEL = 'My location';
+
+/** A start found by search or suggestion shows a Google place name, so it needs "Google Maps" credit. */
+export function isGoogleStart(start: StartArea | null): boolean {
+  return Boolean(start) && !config.devMode && start?.label !== MY_LOCATION_LABEL;
+}
 
 /** "Ribe Domkirke · Torvet 15, Ribe" — the same shape as a text-search result's label. */
 export function suggestionLabel(s: PlaceSuggestion): string {

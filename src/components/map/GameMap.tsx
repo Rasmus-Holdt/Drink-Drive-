@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_DEFAULT, PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { config } from '@/lib/config';
 import { useKnownPosition } from '@/lib/location';
@@ -8,16 +8,24 @@ import { colors, fonts, radius } from '@/lib/theme';
 import type { Hole, LatLng, StartArea } from '@/lib/types';
 import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from './camera';
 import { DARK_MAP_STYLE } from './darkStyle';
+import { MapFallback } from './MapFallback';
 import { MapHint } from './MapHint';
 import { holeLook, LEG_STYLE, routeLegs, WORLD_VIEW, type HoleLook } from './legs';
 import type { GameMapProps } from './types';
 
-// Android always ships the Google Maps SDK; on iOS Google tiles need a configured key.
-const provider = Platform.OS === 'android' || config.nativeGoogleMaps ? PROVIDER_GOOGLE : PROVIDER_DEFAULT;
+// Google Places / Routes content may only be drawn on a Google map, never on Apple Maps. So the map is
+// always the Google provider, and without a Google Maps key for this platform (which would also crash
+// the Android SDK) we show the route schematic, with "Google Maps" attribution, instead.
+const hasGoogleMap = Platform.OS === 'ios' ? config.googleMapsIos : config.googleMapsAndroid;
+
+export function GameMap(props: GameMapProps) {
+  if (!hasGoogleMap) return <MapFallback {...props} />;
+  return <NativeGoogleMap {...props} />;
+}
 
 const toCoord = (p: LatLng) => ({ latitude: p.lat, longitude: p.lng });
 
-export function GameMap({ start, holes, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
+function NativeGoogleMap({ start, holes, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
   const ref = useRef<MapView>(null);
 
   const points = useMemo(() => [...(start ? [start] : []), ...holes.map((h) => h.venue)], [start, holes]);
@@ -58,9 +66,9 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
     <View style={[styles.wrap, { height }]}>
       <MapView
         ref={ref}
-        provider={provider}
+        provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}
-        customMapStyle={provider === PROVIDER_GOOGLE ? DARK_MAP_STYLE : undefined}
+        customMapStyle={DARK_MAP_STYLE}
         userInterfaceStyle="dark"
         showsUserLocation
         showsPointsOfInterests={false}

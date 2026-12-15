@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { LobbyGate } from '@/components/LobbyGate';
+import { GoogleMapsAttribution } from '@/components/map/GoogleMapsAttribution';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Avatar, Banner, Button, Card, IconButton, Pill, Row, SectionLabel, T, useAnimValue } from '@/components/ui';
@@ -14,6 +15,7 @@ import { DIFFICULTY_INFO, FREE_MAX_PLAYERS, maxPlayers, PREMIUM_MAX_PLAYERS, VEN
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
 import { lastLobby } from '@/lib/lastLobby';
+import { isGoogleStart } from '@/lib/places';
 import { colors, fonts, space } from '@/lib/theme';
 import type { LobbyState } from '@/lib/types';
 
@@ -259,6 +261,9 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
           muted={lobby.status !== 'routing'}
           last
         />
+        {(isGoogleStart(s.start) || holes.some((h) => h.venue.source === 'google')) && (
+          <GoogleMapsAttribution style={{ marginTop: space.sm }} />
+        )}
         {(s.options.challenges || s.options.mulligans || s.options.hazards) && (
           <Row gap={6} style={{ marginTop: space.md, flexWrap: 'wrap' }}>
             {s.options.challenges && <Pill label="Challenges" tone="lime" icon="flash" />}

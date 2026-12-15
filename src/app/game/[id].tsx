@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Celebration, celebrationFor, type CelebrationEvent } from '@/components/Celebration';
 import { LobbyGate } from '@/components/LobbyGate';
 import { GameMap } from '@/components/map/GameMap';
+import { GoogleMapsAttribution } from '@/components/map/GoogleMapsAttribution';
 import { DevModeTag } from '@/components/Screen';
 import { Leaderboard, Scorecard } from '@/components/Scoreboard';
 import { ScorePad } from '@/components/ScorePad';
@@ -238,6 +239,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                 />
                 <Button label="Course map" icon="map-outline" size="sm" variant="ghost" onPress={() => setTab('map')} />
               </Row>
+              {current.venue.source === 'google' && <GoogleMapsAttribution style={{ marginTop: space.sm }} />}
               {current.challenge && settings.options.challenges && (
                 <View style={styles.challenge}>
                   <Row gap={6}>
@@ -346,6 +348,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                     {formatWalk(next.leg.durationSeconds)} · {formatDistance(next.leg.distanceMeters)}
                   </T>
                 )}
+                {next.venue.source === 'google' && <GoogleMapsAttribution />}
               </View>
             )}
           </>
@@ -379,6 +382,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
                   </Row>
                 );
               })}
+              {holes.some((h) => h.venue.source === 'google') && <GoogleMapsAttribution />}
             </View>
           </>
         )}

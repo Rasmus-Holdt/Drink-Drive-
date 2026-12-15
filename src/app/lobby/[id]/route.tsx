@@ -23,7 +23,7 @@ import { useLobby } from '@/lib/hooks/useLobby';
 import { usePlaceSuggestions } from '@/lib/hooks/usePlaceSuggestions';
 import { rememberPosition, useKnownPosition } from '@/lib/location';
 import { venueTypeLabel } from '@/lib/maps';
-import { suggestionLabel } from '@/lib/places';
+import { isGoogleStart, MY_LOCATION_LABEL, suggestionLabel } from '@/lib/places';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { Hole, LatLng, LobbyState, PlaceSuggestion, StartArea, Venue } from '@/lib/types';
 
@@ -100,7 +100,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       rememberPosition(here);
-      await chooseStart({ ...here, label: 'My location' });
+      await chooseStart({ ...here, label: MY_LOCATION_LABEL });
     } catch {
       toast("Couldn't get your location. Try searching instead.", { tone: 'error' });
     } finally {
@@ -277,6 +277,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
               </T>
             </View>
           </Row>
+          {isGoogleStart(start) && <GoogleMapsAttribution style={{ marginTop: space.sm }} />}
         </Card>
       ) : isHost ? (
         <Card>
@@ -432,6 +433,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
                 busy={busy === 'replacing'}
               />
             ))}
+            {holes.some((h) => h.venue.source === 'google') && <GoogleMapsAttribution />}
           </View>
           {isHost && (
             <T variant="small" color={colors.textFaint} style={{ marginTop: space.lg }}>
@@ -511,7 +513,7 @@ function HoleRow({
                   label={`${hole.leg.source === 'estimate' ? '≈ ' : ''}${formatWalk(hole.leg.durationSeconds)} · ${formatDistance(hole.leg.distanceMeters)}`}
                 />
               )}
-              {v.source === 'sample' ? <Pill label="SAMPLE" tone="amber" /> : <Pill label="Google Places" icon="logo-google" />}
+              {v.source === 'sample' && <Pill label="SAMPLE" tone="amber" />}
             </Row>
             {hole.challenge && (
               <T variant="small" color={colors.lime} style={{ marginTop: 4 }}>

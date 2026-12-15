@@ -9,7 +9,12 @@ export const config = {
   supabaseAnonKey: anonKey,
   /** Without Supabase credentials the app runs in a clearly-labelled local DEV MODE. */
   devMode: !url || !anonKey,
-  nativeGoogleMaps: Boolean(Constants.expoConfig?.extra?.nativeGoogleMaps),
+  /**
+   * Google map tiles need a key per platform. Google places may only be shown on a Google map, so
+   * without the key for this platform the app shows the route schematic instead of Apple Maps.
+   */
+  googleMapsIos: Boolean(Constants.expoConfig?.extra?.googleMapsIos),
+  googleMapsAndroid: Boolean(Constants.expoConfig?.extra?.googleMapsAndroid),
   /**
    * Browser key for the Maps JavaScript API (web only). It is visible to anyone, so restrict it in Google
    * Cloud to the Maps JavaScript API and your web domains. Without it, web shows the route schematic.
