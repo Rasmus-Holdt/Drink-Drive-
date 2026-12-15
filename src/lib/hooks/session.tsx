@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { backend } from '../backend';
 import type { Profile } from '../types';
+import { clearLobbyCache } from './useLobby';
 
 interface SessionValue {
   ready: boolean;
@@ -37,6 +38,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refresh();
     });
   }, [refresh]);
+
+  // Signing out, deleting the account or switching accounts must not leave lobbies on screen.
+  const userId = profile?.id ?? null;
+  const lastUser = useRef(userId);
+  useEffect(() => {
+    if (lastUser.current && lastUser.current !== userId) clearLobbyCache();
+    lastUser.current = userId;
+  }, [userId]);
 
   return (
     <SessionContext.Provider value={{ ready, profile, refresh, setProfile }}>{children}</SessionContext.Provider>
