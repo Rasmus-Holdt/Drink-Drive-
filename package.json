@@ -50,6 +50,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "playwright-core": "^1.66.0",
     "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   },
@@ -63,7 +64,8 @@
     "test": "tsx tests/logic.test.ts && node tests/realtime.test.mjs && node tests/db.test.mjs",
     "test:logic": "tsx tests/logic.test.ts",
     "test:db": "node tests/db.test.mjs",
-    "test:realtime": "node tests/realtime.test.mjs"
+    "test:realtime": "node tests/realtime.test.mjs",
+    "test:e2e": "node tests/e2e/no-jumps.test.mjs"
   },
   "private": true
 }

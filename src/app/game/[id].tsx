@@ -302,6 +302,7 @@ function Game({ state, reload, offline }: { state: LobbyState; reload: () => Pro
                 offsets.current[key] = e.nativeEvent.contentOffset.y;
               }}
               scrollEventThrottle={64}
+              testID={`tab-scroll-${key}`}
               style={[{ flex: 1 }, tab !== key && styles.hidden]}
               contentContainerStyle={{ padding: space.xl, paddingBottom: insets.bottom + 120 }}
               showsVerticalScrollIndicator={false}
