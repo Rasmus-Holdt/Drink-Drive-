@@ -16,6 +16,7 @@ import {
   FREE_MAX_HOLES,
   MIN_HOLES,
   MIN_RATING_OPTIONS,
+  MIN_VENUE_REVIEWS,
   PREMIUM_MAX_HOLES,
   sanitizeSettings,
   VENUE_MIX_INFO,
@@ -150,6 +151,9 @@ function SettingsForm({ state }: { state: LobbyState }) {
         onChange={(v) => set('minRating', v)}
         options={MIN_RATING_OPTIONS.map((r) => ({ value: r, label: r === 0 ? 'Any' : `${r}★+` }))}
       />
+      <T variant="small" color={colors.textFaint} style={{ marginTop: space.sm }}>
+        Venues also need at least {MIN_VENUE_REVIEWS} Google reviews.
+      </T>
 
       <SectionLabel>4 · Optional rules</SectionLabel>
       <Card>

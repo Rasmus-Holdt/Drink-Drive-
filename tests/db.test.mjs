@@ -113,6 +113,13 @@ check(JSON.stringify(hits) === '[true,true,false]', `rate limit allows 2 then bl
 check((await as(B, `select consume_rate_limit('places', 2, 60) ok`))[0].ok === true, 'rate limits are per user');
 check(Number((await as(A, 'select count(*) c from rate_limits'))[0].c) === 0, 'rate-limit counters are invisible to clients');
 await expectErr(A, `insert into rate_limits (user_id, bucket, window_start) values ($1, 'places', now())`, [A], 'permission denied');
+// default minimum rating (3.5) for new lobbies; "Any" (0) can still be chosen
+const fresh = (await as(D, 'select create_lobby() as id'))[0].id;
+check(Number((await q('select settings from lobbies where id=$1', [fresh])).rows[0].settings.minRating) === 3.5, 'new lobby defaults to a 3.5 minimum rating');
+await as(D, 'select update_settings($1,$2)', [fresh, { holes: 4, difficulty: 'easy' }]);
+check(Number((await q('select settings from lobbies where id=$1', [fresh])).rows[0].settings.minRating) === 3.5, 'missing minRating falls back to 3.5');
+await as(D, 'select update_settings($1,$2)', [fresh, { holes: 4, minRating: 0 }]);
+check(Number((await q('select settings from lobbies where id=$1', [fresh])).rows[0].settings.minRating) === 0, '"Any" rating is kept');
 // lobby size: free hosts get 4 players, Premium hosts 16; a lapse keeps who's in but lets nobody new in
 const crew = Array.from({ length: 18 }, (_, i) => `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`);
 for (const id of crew) await q(`insert into auth.users values ($1, $2)`, [id, { display_name: 'P' + id.slice(-2) }]);

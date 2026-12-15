@@ -8,12 +8,7 @@
 // JWT verification is enforced by the Supabase gateway (verify_jwt = true).
 import { corsHeaders, error, isFiniteCoord, json, serverKey } from '../_shared/http.ts';
 import { rateLimit } from '../_shared/limits.ts';
-
-const TYPES: Record<string, string[]> = {
-  bars: ['bar', 'pub', 'wine_bar'],
-  mixed: ['bar', 'pub', 'wine_bar', 'cafe', 'coffee_shop'],
-  alcohol_free: ['cafe', 'coffee_shop', 'tea_house'],
-};
+import { isGoodVenue, minRatingFrom, VENUE_TYPES } from './venues.ts';
 
 const NEARBY_FIELDS = [
   'places.id', 'places.displayName', 'places.formattedAddress', 'places.location', 'places.rating',
@@ -98,14 +93,14 @@ Deno.serve(async (req) => {
       const { lat, lng } = body;
       if (!isFiniteCoord(lat, lng)) return error('BAD_REQUEST', 400, 'lat/lng');
       const radius = Math.min(5000, Math.max(200, Number(body.radius) || 1500));
-      const types = TYPES[String(body.mix)] ?? TYPES.mixed;
-      const minRating = Number(body.minRating) || 0;
+      const types = VENUE_TYPES[String(body.mix)] ?? VENUE_TYPES.mixed;
+      const minRating = minRatingFrom(body.minRating);
 
       // Two passes (popularity + distance) give a denser, better-spread candidate pool
       // than a single 20-result query.
       const searches = (['POPULARITY', 'DISTANCE'] as const).map((rankPreference) =>
         places('places:searchNearby', key, NEARBY_FIELDS, {
-          includedTypes: types,
+          includedPrimaryTypes: types,
           maxResultCount: 20,
           rankPreference,
           locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius } },
@@ -115,8 +110,7 @@ Deno.serve(async (req) => {
       const seen = new Set<string>();
       const venues = results
         .flatMap((r) => r.places ?? [])
-        .filter((p) => p.location && (!p.businessStatus || p.businessStatus === 'OPERATIONAL'))
-        .filter((p) => (minRating ? (p.rating ?? 0) >= minRating : true))
+        .filter((p) => isGoodVenue(p, minRating))
         .filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)))
         .map(toVenue);
       return json({ venues });
