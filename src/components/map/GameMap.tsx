@@ -3,11 +3,13 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_DEFAULT, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import { config } from '@/lib/config';
-import { decodePolyline } from '@/lib/game/route';
+import { useKnownPosition } from '@/lib/location';
 import { colors, fonts, radius } from '@/lib/theme';
 import type { Hole, LatLng, StartArea } from '@/lib/types';
 import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from './camera';
-import { MapFallback } from './MapFallback';
+import { DARK_MAP_STYLE } from './darkStyle';
+import { MapHint } from './MapHint';
+import { holeLook, LEG_STYLE, routeLegs, WORLD_VIEW, type HoleLook } from './legs';
 import type { GameMapProps } from './types';
 
 // Android always ships the Google Maps SDK; on iOS Google tiles need a configured key.
@@ -19,16 +21,9 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
   const ref = useRef<MapView>(null);
 
   const points = useMemo(() => [...(start ? [start] : []), ...holes.map((h) => h.venue)], [start, holes]);
-
-  const legs = useMemo(
-    () =>
-      holes.map((h, i) => {
-        const prev: LatLng | null = i === 0 ? start : holes[i - 1].venue;
-        const path = h.leg?.polyline ? decodePolyline(h.leg.polyline) : prev ? [prev, h.venue] : [h.venue];
-        return { number: h.number, path: path.map(toCoord), estimate: !h.leg?.polyline };
-      }),
-    [start, holes],
-  );
+  const legs = useMemo(() => routeLegs(start, holes, currentHole), [start, holes, currentHole]);
+  // Nothing to frame yet (route screen before a start is chosen): show where the user already is.
+  const known = useKnownPosition(points.length === 0);
 
   // Wait for the map before moving the camera: the first fit is the only one until the route or the
   // current hole changes, so it must not be lost by firing before the map exists.
@@ -52,7 +47,12 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
     return () => clearTimeout(t);
   }, [focusKey, mapReady]);
 
-  if (points.length === 0) return <MapFallback start={start} holes={holes} height={height} emptyLabel={emptyLabel} />;
+  useEffect(() => {
+    if (!mapReady || !known || points.length > 0) return;
+    ref.current?.animateToRegion({ ...toCoord(known), latitudeDelta: 0.05, longitudeDelta: 0.05 });
+  }, [mapReady, known, points.length]);
+
+  const initial = points[0] ?? null;
 
   return (
     <View style={[styles.wrap, { height }]}>
@@ -60,40 +60,36 @@ export function GameMap({ start, holes, currentHole, height = 260, onSelectHole,
         ref={ref}
         provider={provider}
         style={StyleSheet.absoluteFill}
-        customMapStyle={provider === PROVIDER_GOOGLE ? DARK_STYLE : undefined}
+        customMapStyle={provider === PROVIDER_GOOGLE ? DARK_MAP_STYLE : undefined}
         userInterfaceStyle="dark"
         showsUserLocation
         showsPointsOfInterests={false}
         showsCompass={false}
         toolbarEnabled={false}
         onMapReady={() => setMapReady(true)}
-        initialRegion={{
-          latitude: points[0].lat,
-          longitude: points[0].lng,
-          latitudeDelta: 0.02,
-          longitudeDelta: 0.02,
-        }}
+        initialRegion={
+          initial
+            ? { ...toCoord(initial), latitudeDelta: 0.02, longitudeDelta: 0.02 }
+            : { ...toCoord(WORLD_VIEW.center), latitudeDelta: 100, longitudeDelta: 100 }
+        }
       >
-        {legs.map((leg) => {
-          const active = currentHole === leg.number;
-          const done = currentHole !== undefined && leg.number < currentHole;
-          return (
-            <Polyline
-              key={`leg-${leg.number}`}
-              coordinates={leg.path}
-              strokeColor={active ? colors.lime : done ? 'rgba(255,255,255,0.25)' : 'rgba(198,255,61,0.45)'}
-              strokeWidth={active ? 5 : 3}
-              lineDashPattern={leg.estimate ? [6, 6] : undefined}
-            />
-          );
-        })}
+        {legs.map((leg) => (
+          <Polyline
+            key={`leg-${leg.number}`}
+            coordinates={leg.path.map(toCoord)}
+            strokeColor={legColor(leg.look)}
+            strokeWidth={LEG_STYLE[leg.look].width}
+            lineDashPattern={leg.estimate ? [6, 6] : undefined}
+          />
+        ))}
         {start && <StartMarker start={start} />}
         {holes.map((h) => {
-          const look = currentHole === h.number ? 'active' : currentHole !== undefined && h.number < currentHole ? 'done' : 'next';
+          const look = holeLook(h.number, currentHole);
           // The look is part of the key, so a pin is re-snapshotted when the current hole moves on.
           return <HoleMarker key={`hole-${h.number}-${look}`} hole={h} look={look} onPress={() => onSelectHole?.(h.number)} />;
         })}
       </MapView>
+      {holes.length === 0 && <MapHint label={emptyLabel ?? 'Your route appears here'} />}
     </View>
   );
 }
@@ -123,7 +119,13 @@ function StartMarker({ start }: { start: StartArea }) {
   );
 }
 
-function HoleMarker({ hole, look, onPress }: { hole: Hole; look: 'active' | 'done' | 'next'; onPress: () => void }) {
+function legColor(look: HoleLook) {
+  const { color, opacity } = LEG_STYLE[look];
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return `rgba(${r},${g},${b},${opacity})`;
+}
+
+function HoleMarker({ hole, look, onPress }: { hole: Hole; look: HoleLook; onPress: () => void }) {
   const tracksViewChanges = useSnapshotTracking();
   const active = look === 'active';
   return (
@@ -165,16 +167,3 @@ const styles = StyleSheet.create({
   },
   startText: { color: colors.bg, fontFamily: fonts.display, fontSize: 10 },
 });
-
-const DARK_STYLE = [
-  { elementType: 'geometry', stylers: [{ color: '#0f1114' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#7d848d' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#0f1114' }] },
-  { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', stylers: [{ visibility: 'simplified' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#1c2026' }] },
-  { featureType: 'road.arterial', elementType: 'geometry', stylers: [{ color: '#242932' }] },
-  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#2c323b' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#06080a' }] },
-  { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#14171b' }] },
-];

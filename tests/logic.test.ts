@@ -4,6 +4,7 @@ import { computeStandings, netScore } from '../src/lib/game/scoring';
 import { DEFAULT_SETTINGS } from '../src/lib/game/rules';
 import { computeAwards } from '../src/lib/game/awards';
 import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from '../src/components/map/camera';
+import { holeLook, routeLegs } from '../src/components/map/legs';
 import type { LatLng } from '../src/lib/types';
 let fail = 0; const ok = (c: boolean, m: string) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) fail++; };
 for (const d of ['easy','medium','hard'] as const) for (const n of [3,6,9,18]) {
@@ -67,4 +68,10 @@ const refetched = JSON.parse(JSON.stringify(h4));
 ok(refetched[0]!==h4[0] && coordsKey(cameraFocus(start, refetched, 2))===coordsKey(cameraFocus(start, h4, 2)), 'refetched lobby with equal coordinates keeps the camera key');
 ok(same(parseCoordsKey(coordsKey([start, venues[3]])), [start, venues[3]]), 'camera key round-trips');
 ok(isSinglePlace([start]) && isSinglePlace([start, {...start}]) && !isSinglePlace([start, venues[0]]), 'single place detected');
+// map legs (shared by the phone, web and schematic maps)
+const legs = routeLegs(start, h4, 2);
+ok(legs.length===4 && legs[0].path[0]===start && legs[1].path[0]===h4[0].venue && legs.every(l=>l.estimate), 'legs run start → hole 1 → hole 2 …, straight when there is no walking polyline');
+ok(legs.map(l=>l.look).join()==='done,active,next,next' && holeLook(1)==='next', 'current hole stands out, finished holes fade');
+const walked = routeLegs(start, [{...h4[0], leg:{distanceMeters:1, durationSeconds:1, polyline:'_p~iF~ps|U_ulLnnqC', source:'google' as const}}]);
+ok(!walked[0].estimate && walked[0].path.length===2 && walked[0].path[1].lat===40.7, 'walking polyline is decoded for the map');
 process.exit(fail?1:0);

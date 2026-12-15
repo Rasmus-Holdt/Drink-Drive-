@@ -18,7 +18,7 @@ In the game, a birdie or better (net, so challenges and mulligans count) sets of
 | --- | --- |
 | App | Expo SDK 58 · React Native 0.88 · Expo Router · TypeScript (strict) · React Compiler |
 | Backend | Supabase: Auth (anonymous → email), Postgres + RLS, Realtime, Edge Functions |
-| Maps | Google Places API (New) + Routes API (walking), proxied through Edge Functions · `react-native-maps` on device |
+| Maps | Google Places API (New) + Routes API (walking), proxied through Edge Functions · `react-native-maps` on device · Maps JavaScript API on web |
 
 ## Architecture
 
@@ -34,7 +34,7 @@ src/
     game/[id].tsx           Live game: Play / Map / Board tabs, one-tap scoring
     results/[id].tsx        Winner, podium, leaderboard, scorecard, stats, share, rematch
     premium.tsx, profile.tsx   (profile: picture, name, colour, history)
-  components/               UI kit, ScorePad, Scoreboard, GameMap (.tsx native / .web.tsx)
+  components/               UI kit, ScorePad, Scoreboard, GameMap (.tsx native / .web.tsx Google Maps JS)
   lib/
     game/                   Pure game logic: par generation, scoring, challenges, route planning
     backend/                Backend interface + SupabaseBackend + DevBackend
@@ -55,7 +55,8 @@ tests/                      Logic tests + full SQL/RLS test in PGlite
 - **Profile pictures** are cropped to a 320 px square JPEG on the phone and uploaded to the public `avatars` Storage bucket, in a folder named after the user id. Storage policies only let users write to their own folder, and `profiles.avatar_path` must point inside it, so nobody can set someone else's picture or an outside URL.
 - **Store billing via RevenueCat.** The app buys through `react-native-purchases` with the Supabase user id as the RevenueCat App User ID. It never sets Premium itself: after a purchase or restore it calls `sync-premium`, which reads the entitlement from RevenueCat with the secret key and updates `profiles.is_premium`. The `revenuecat-webhook` function does the same for renewals, cancellations, refunds and transfers. Promo-code Premium is never removed by the store sync.
 - **Rate limiting.** `places`, `walking-route`, `redeem-premium` and `sync-premium` count calls per user in Postgres (`consume_rate_limit`) and return `429 RATE_LIMITED` above the limit.
-- **The Google key never reaches the client.** Places and Routes calls run in Edge Functions using the `GOOGLE_MAPS_SERVER_KEY` secret. The only keys in the app are the Supabase anon key (public by design) and optional native Maps SDK keys. Those SDK keys are client keys by Google's design and must be restricted to the bundle id / package name.
+- **The Google key never reaches the client.** Places and Routes calls run in Edge Functions using the `GOOGLE_MAPS_SERVER_KEY` secret. The only keys in the app are the Supabase anon key (public by design), optional native Maps SDK keys and the optional web map key. Those map keys are client keys by Google's design: restrict the SDK keys to the bundle id / package name, and the web key to the Maps JavaScript API and your domains.
+- **Maps:** the map shows the start, numbered holes and the walking legs with the same dark style on every platform. It moves to the starting point as soon as one is chosen and frames the route once it is generated. Google Places results may only be shown on a Google map, so web uses the Maps JavaScript API (never OpenStreetMap/Leaflet). Without a web key, or if Google rejects it, web shows the route schematic.
 - **Route planning:** `searchNearby` runs twice (popularity + distance) to build the candidate pool. The app then tries greedy nearest-neighbour from the closest few first stops, prefers legs within the walk-radius preference, and improves each order with 2-opt. The shortest path wins. Walking legs and polylines come from the Routes API (`travelMode: WALK`). Venues the route doesn't use become swap candidates.
 
 ## Game rules
@@ -104,8 +105,20 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
      REVENUECAT_SECRET_KEY=sk_... REVENUECAT_WEBHOOK_AUTH=<the header value> REVENUECAT_ENTITLEMENT_ID=premium
    supabase functions deploy places walking-route redeem-premium sync-premium revenuecat-webhook
    ```
-6. Copy `.env.example` to `.env.local` and fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. For Google map tiles, add a restricted `GOOGLE_MAPS_IOS_KEY` / `GOOGLE_MAPS_ANDROID_KEY`. For billing, add the RevenueCat public SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`.
-7. Google map tiles and store billing need a development build: `npx eas-cli@latest build --profile development` (profiles are in `eas.json`), or `npx expo run:ios` locally. Web shows a route schematic instead of map tiles, and says Premium is bought in the phone app.
+6. Copy `.env.example` to `.env.local` and fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. For Google map tiles, add a restricted `GOOGLE_MAPS_IOS_KEY` / `GOOGLE_MAPS_ANDROID_KEY`, and for the web map `EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY` (see below). For billing, add the RevenueCat public SDK keys `EXPO_PUBLIC_REVENUECAT_IOS_KEY` / `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`.
+7. Google map tiles and store billing need a development build: `npx eas-cli@latest build --profile development` (profiles are in `eas.json`), or `npx expo run:ios` locally. Web says Premium is bought in the phone app.
+
+### Web map key
+
+The web map uses its own browser key, separate from the server key:
+
+1. Google Cloud Console → APIs & Services → Library: enable **Maps JavaScript API** (same project as the server key is fine).
+2. Credentials → Create credentials → API key. Name it e.g. "Drink & Drive web map".
+3. **Application restrictions:** Websites (HTTP referrers). Add each domain the web app runs on, e.g. `https://your-domain.com/*` and `https://*.your-domain.com/*`. Add `http://localhost:8081/*` while testing locally, and remove it again later if you like.
+4. **API restrictions:** Restrict key → only **Maps JavaScript API**.
+5. Put it in `.env.local` as `EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY=...`, and in the environment of whatever builds the web app (e.g. `npx eas-cli@latest env:create --name EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY --value ... --environment production --visibility plaintext`). `EXPO_PUBLIC_` values are baked into the bundle at build time, so rebuild after changing it.
+
+Cost: each time a map is shown on web counts as one Dynamic Maps load. 10,000 loads a month are free, then about $7 per 1,000. If the key is missing, wrong or used from a domain that isn't allowed, web falls back to the route schematic.
 
 ## Tests
 

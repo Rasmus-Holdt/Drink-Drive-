@@ -19,6 +19,7 @@ import { formatDistance, formatWalk, haversine, planRoute } from '@/lib/game/rou
 import { DIFFICULTY_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
+import { rememberPosition } from '@/lib/location';
 import { venueTypeLabel } from '@/lib/maps';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { Hole, LatLng, LobbyState, StartArea, Venue } from '@/lib/types';
@@ -88,7 +89,9 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
         return;
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      await chooseStart({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'My location' });
+      const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      rememberPosition(here);
+      await chooseStart({ ...here, label: 'My location' });
     } catch {
       toast("Couldn't get your location. Try searching instead.", { tone: 'error' });
     } finally {
@@ -293,7 +296,21 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
 
       {/* Map */}
       <SectionLabel>Course map</SectionLabel>
-      <GameMap start={start} holes={holes} height={280} onSelectHole={isHost ? (n) => setReplacing(n) : undefined} emptyLabel={start ? 'Generate a route to see the course' : 'Choose a starting point first'} />
+      <GameMap
+        start={start}
+        holes={holes}
+        height={280}
+        onSelectHole={isHost ? (n) => setReplacing(n) : undefined}
+        emptyLabel={
+          isHost
+            ? start
+              ? 'Generate a route to see the course'
+              : 'Choose a starting point first'
+            : start
+              ? 'The host is planning the route'
+              : 'The host is choosing a starting point'
+        }
+      />
 
       {routeError && <Banner tone="danger" icon="alert-circle" title="Couldn't build the route" body={routeError} style={{ marginTop: space.md }} />}
 
