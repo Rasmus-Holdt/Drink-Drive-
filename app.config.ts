@@ -5,6 +5,9 @@ import type { ExpoConfig } from 'expo/config';
 // for Places + Routes lives only in Supabase Edge Function secrets.
 const iosMapsKey = process.env.GOOGLE_MAPS_IOS_KEY;
 const androidMapsKey = process.env.GOOGLE_MAPS_ANDROID_KEY;
+// From `npx eas-cli@latest init` (it can't edit a dynamic app.config.ts, so it prints the id):
+// put it in .env.local and in the EAS environment as EAS_PROJECT_ID.
+const easProjectId = process.env.EAS_PROJECT_ID;
 
 const config: ExpoConfig = {
   name: 'Drink & Drive?',
@@ -17,6 +20,8 @@ const config: ExpoConfig = {
   backgroundColor: '#07080A',
   ios: {
     bundleIdentifier: 'app.drinkdrive.game',
+    // Only standard HTTPS (Supabase, Google, RevenueCat): exempt, so no export-compliance question per build.
+    config: { usesNonExemptEncryption: false },
     infoPlist: {
       NSLocationWhenInUseUsageDescription:
         'Drink & Drive? uses your location to find venues near your starting point and plan a walking route.',
@@ -68,6 +73,7 @@ const config: ExpoConfig = {
     // Per platform: without its key a platform shows the route schematic (never Apple Maps).
     googleMapsIos: Boolean(iosMapsKey),
     googleMapsAndroid: Boolean(androidMapsKey),
+    ...(easProjectId ? { eas: { projectId: easProjectId } } : {}),
   },
   experiments: { typedRoutes: true, reactCompiler: true },
 };
