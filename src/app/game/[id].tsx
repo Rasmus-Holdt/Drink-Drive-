@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,6 +25,7 @@ import { lastLobby } from '@/lib/lastLobby';
 import { openWalkingDirections, venueTypeLabel } from '@/lib/maps';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { LobbyState, ScoreInput } from '@/lib/types';
+import { goHome } from '@/lib/nav';
 
 type Tab = 'play' | 'map' | 'board';
 
@@ -143,7 +144,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
       {/* Scoreboard header */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
         <Row style={{ justifyContent: 'space-between' }}>
-          <IconButton icon="home-outline" label="Home" onPress={() => router.replace('/')} size={40} />
+          <IconButton icon="home-outline" label="Home" onPress={goHome} size={40} />
           <Row gap={6}>
             {config.devMode && <DevModeTag />}
             {lobby.premium && <Pill label="PREMIUM" tone="lime" icon="sparkles" />}

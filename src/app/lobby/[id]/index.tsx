@@ -19,6 +19,7 @@ import { lastLobby } from '@/lib/lastLobby';
 import { isGoogleStart } from '@/lib/places';
 import { colors, fonts, space } from '@/lib/theme';
 import type { LobbyState } from '@/lib/types';
+import { goHome } from '@/lib/nav';
 
 export default function LobbyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -105,7 +106,7 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
     try {
       await backend.leaveLobby(lobby.id);
       await lastLobby.clear();
-      router.replace('/');
+      goHome();
     } catch (e) {
       toast((e as Error).message, { tone: 'error' });
     }
@@ -137,7 +138,7 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
     <Screen
       eyebrow={isHost ? 'You are the host' : 'Lobby'}
       title={s.options.gameName ?? 'Game lobby'}
-      onBack={() => router.replace('/')}
+      onBack={goHome}
       right={<IconButton icon="exit-outline" label="Leave lobby" onPress={leave} />}
       footer={footer}
     >

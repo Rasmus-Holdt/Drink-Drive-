@@ -9,6 +9,7 @@ import { useSession } from '@/lib/hooks/session';
 import { lastLobby } from '@/lib/lastLobby';
 import { space } from '@/lib/theme';
 import type { Profile } from '@/lib/types';
+import { goHome } from '@/lib/nav';
 
 export default function SignIn() {
   const { next, code } = useLocalSearchParams<{ next?: string; code?: string }>();
@@ -27,11 +28,11 @@ export default function SignIn() {
         router.replace(`/lobby/${id}`);
       } catch (e) {
         toast((e as Error).message, { tone: 'error' });
-        router.replace('/');
+        goHome();
       }
     } else if (next === 'join') router.replace({ pathname: '/join', params: code ? { code } : {} });
     else if (next === 'profile') router.replace('/profile');
-    else router.replace('/');
+    else goHome();
   };
 
   return (

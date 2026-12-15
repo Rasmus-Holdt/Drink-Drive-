@@ -12,6 +12,7 @@ import { config } from '@/lib/config';
 import { useSession } from '@/lib/hooks/session';
 import { lastLobby } from '@/lib/lastLobby';
 import { avatarColors, colors, space } from '@/lib/theme';
+import { goHome } from '@/lib/nav';
 
 export default function Welcome() {
   const { next, code } = useLocalSearchParams<{ next?: string; code?: string }>();
@@ -35,7 +36,7 @@ export default function Welcome() {
         router.replace(`/lobby/${id}`);
       } else if (next === 'join') router.replace({ pathname: '/join', params: code ? { code } : {} });
       else if (next === 'profile') router.replace('/profile');
-      else router.replace('/');
+      else goHome();
     } catch (e) {
       toast((e as Error).message, { tone: 'error' });
     } finally {

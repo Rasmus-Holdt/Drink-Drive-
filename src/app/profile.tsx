@@ -19,6 +19,7 @@ import { useSession } from '@/lib/hooks/session';
 import { lastLobby } from '@/lib/lastLobby';
 import { avatarColors, colors, fonts, radius, space } from '@/lib/theme';
 import type { HistoryItem } from '@/lib/types';
+import { goHome } from '@/lib/nav';
 
 export default function ProfileScreen() {
   const { profile, setProfile } = useSession();
@@ -106,7 +107,7 @@ export default function ProfileScreen() {
     await backend.signOut();
     await lastLobby.clear();
     setProfile(null);
-    router.replace('/');
+    goHome();
   };
 
   const deleteAccount = async () => {
@@ -125,7 +126,7 @@ export default function ProfileScreen() {
       await lastLobby.clear();
       setProfile(null);
       toast('Your account has been deleted', { tone: 'success' });
-      router.replace('/');
+      goHome();
     } catch (e) {
       toast((e as Error).message, { tone: 'error' });
       setDeleting(false);

@@ -15,6 +15,9 @@ import { colors } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+// Deep links (invites, resumed games) still get the home screen underneath, so back and Home work.
+export const unstable_settings = { anchor: 'index' };
+
 const theme = {
   ...DarkTheme,
   colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, primary: colors.lime, text: colors.text, border: colors.border },

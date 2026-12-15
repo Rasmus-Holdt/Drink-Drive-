@@ -1,8 +1,9 @@
-import { router } from 'expo-router';
-import { useEffect, type ReactNode } from 'react';
+import { useIsFocused } from 'expo-router';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { lastLobby } from '@/lib/lastLobby';
+import { goHome, goToPhase } from '@/lib/nav';
 import type { BackendError } from '@/lib/backend';
 import { colors, space } from '@/lib/theme';
 import type { LobbyState, LobbyStatus } from '@/lib/types';
@@ -35,12 +36,19 @@ export function LobbyGate({
   allow?: Phase[];
   children: (state: LobbyState) => ReactNode;
 }) {
+  const focused = useIsFocused();
   const actual = state ? phaseFor(state.lobby.status) : null;
   const mismatch = actual && actual !== phase && !allow?.includes(actual);
+  const lobbyId = state?.lobby.id;
 
+  // Only the screen on top moves people on. A lobby screen left underneath the game must not, or
+  // every refetch would swap the game screen out (tab, scroll and Home/rematch all reset).
+  const moved = useRef(false);
   useEffect(() => {
-    if (state && mismatch && actual) router.replace(pathFor(actual, state.lobby.id) as never);
-  }, [state, mismatch, actual]);
+    if (!focused || !mismatch || !actual || !lobbyId || moved.current) return;
+    moved.current = true;
+    goToPhase(pathFor(actual, lobbyId) as never);
+  }, [focused, mismatch, actual, lobbyId]);
 
   useEffect(() => {
     if (error?.code === 'NOT_MEMBER' || error?.code === 'LOBBY_NOT_FOUND') lastLobby.clear();
@@ -55,7 +63,7 @@ export function LobbyGate({
             : 'This lobby no longer exists — the host may have closed it.'}
         </T>
         <View style={{ marginTop: space.xl }}>
-          <Button label="Back home" icon="home" onPress={() => router.replace('/')} />
+          <Button label="Back home" icon="home" onPress={goHome} />
         </View>
       </Screen>
     );

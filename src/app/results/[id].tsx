@@ -21,6 +21,7 @@ import { useLobby } from '@/lib/hooks/useLobby';
 import { lastLobby } from '@/lib/lastLobby';
 import { colors, fonts, radius, space } from '@/lib/theme';
 import type { LobbyState } from '@/lib/types';
+import { goHome, goToPhase } from '@/lib/nav';
 
 export default function ResultsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -88,7 +89,7 @@ function Results({ state }: { state: LobbyState }) {
     try {
       const id = await backend.rematch(lobby.id);
       await lastLobby.set(id);
-      router.replace(`/lobby/${id}`);
+      goToPhase(`/lobby/${id}`);
     } catch (e) {
       toast((e as Error).message, { tone: 'error' });
     } finally {
@@ -99,12 +100,12 @@ function Results({ state }: { state: LobbyState }) {
   const joinRematch = async () => {
     if (!lobby.nextLobbyId) return;
     await lastLobby.set(lobby.nextLobbyId);
-    router.replace(`/lobby/${lobby.nextLobbyId}`);
+    goToPhase(`/lobby/${lobby.nextLobbyId}`);
   };
 
   return (
     <Screen
-      onBack={() => router.replace('/')}
+      onBack={goHome}
       right={<Pill label="FINAL" tone="solid" icon="flag" />}
       footer={
         <>
@@ -113,7 +114,7 @@ function Results({ state }: { state: LobbyState }) {
           ) : lobby.nextLobbyId ? (
             <Button label="Join the rematch" icon="enter" onPress={joinRematch} testID="join-rematch" />
           ) : (
-            <Button label="New game" icon="add-circle" variant="secondary" onPress={() => router.replace('/')} />
+            <Button label="New game" icon="add-circle" variant="secondary" onPress={goHome} />
           )}
           <Button label="Share results" icon="share-outline" variant="secondary" onPress={share} />
         </>
