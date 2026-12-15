@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { Field } from '@/components/Field';
+import { LegalLinks } from '@/components/Legal';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Banner, Button, Card, Row, SectionLabel, T } from '@/components/ui';
@@ -213,6 +214,10 @@ export default function Premium() {
           )}
         </>
       )}
+      {/* Store rules: the paywall links to the terms (auto-renewal) and the privacy policy. */}
+      <View style={{ marginTop: space.xl }}>
+        <LegalLinks align="center" />
+      </View>
     </Screen>
   );
 }

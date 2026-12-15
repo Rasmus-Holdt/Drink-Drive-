@@ -34,7 +34,8 @@ src/
     lobby/[id]/route.tsx    Start point → Places search → route → review/swap → tee off
     game/[id].tsx           Live game: Play / Map / Board tabs, one-tap scoring
     results/[id].tsx        Winner, podium, leaderboard, scorecard, stats, share, rematch
-    premium.tsx, profile.tsx   (profile: picture, name, colour, history)
+    premium.tsx, profile.tsx   (profile: picture, name, colour, history, sign-in, delete account)
+    privacy.tsx, terms.tsx  Draft privacy policy and terms (text in lib/legal.ts)
   components/               UI kit, ScorePad, Scoreboard, GameMap (.tsx native / .web.tsx Google Maps JS)
   lib/
     game/                   Pure game logic: par generation, scoring, challenges, route planning
@@ -154,6 +155,10 @@ Also check:
 - **Auth → SMTP**: set a custom SMTP server. The built-in sender only allows a few emails per hour, and only to team members.
 - *Secure email change* only matters for accounts that already have an email; guests have none, so they get a single code.
 - New accounts are never created by email sign-in (`shouldCreateUser: false`). An unknown email gets "No account uses that email".
+
+### Privacy policy and terms
+
+Drafts live in `src/lib/legal.ts` and render at `/privacy` and `/terms` (in the app and on web). They are linked from the welcome screen, the profile and the Premium page. Fill in the placeholders at the top of that file (owner and contact email); until then the pages show a "Draft" banner. Have the texts reviewed before release. The web build is a single-page app, so the host must serve `index.html` for `/privacy` and `/terms`; those URLs go into App Store Connect and Google Play Console.
 
 ## Tests
 

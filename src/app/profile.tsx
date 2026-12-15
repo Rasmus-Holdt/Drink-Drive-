@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { EmailCodeForm } from '@/components/EmailCodeForm';
 import { Field } from '@/components/Field';
+import { LegalLinks } from '@/components/Legal';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Avatar, Banner, Button, Card, Pill, Row, SectionLabel, T } from '@/components/ui';
@@ -270,6 +271,9 @@ export default function ProfileScreen() {
         <Button label={profile.isPremium ? 'Premium details' : 'Get Premium'} icon="sparkles" variant="secondary" onPress={() => router.push('/premium')} />
         <Button label="Sign out" icon="log-out-outline" variant="danger" onPress={signOut} />
         <Button label="Delete account" icon="trash-outline" variant="ghost" size="md" onPress={deleteAccount} loading={deleting} testID="delete-account" />
+      </View>
+      <View style={{ marginTop: space.lg }}>
+        <LegalLinks align="center" />
       </View>
     </Screen>
   );
