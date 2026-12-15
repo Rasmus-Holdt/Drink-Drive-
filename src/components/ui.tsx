@@ -153,23 +153,27 @@ export function Button({
           size === 'sm' && { paddingHorizontal: space.md, borderRadius: radius.sm + 2 },
         ]}
       >
-        {loading ? (
-          <ActivityIndicator color={v.fg} />
-        ) : (
-          <>
-            {icon && <Ionicons name={icon} size={size === 'sm' ? 16 : 20} color={v.fg} />}
-            <Text
-              style={{
-                color: v.fg,
-                fontFamily: variant === 'primary' ? fonts.displaySemi : fonts.bodyBold,
-                fontSize: size === 'lg' ? 16 : size === 'md' ? 15 : 13,
-                letterSpacing: variant === 'primary' ? -0.2 : 0,
-              }}
-            >
-              {label}
-            </Text>
-            {iconRight && <Ionicons name={iconRight} size={size === 'sm' ? 16 : 20} color={v.fg} />}
-          </>
+        {/* The label stays in the layout while loading, so the button keeps its width. */}
+        <View style={[styles.buttonContent, loading && { opacity: 0 }]}>
+          {icon && <Ionicons name={icon} size={size === 'sm' ? 16 : 20} color={v.fg} />}
+          <Text
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              color: v.fg,
+              fontFamily: variant === 'primary' ? fonts.displaySemi : fonts.bodyBold,
+              fontSize: size === 'lg' ? 16 : size === 'md' ? 15 : 13,
+              letterSpacing: variant === 'primary' ? -0.2 : 0,
+            }}
+          >
+            {label}
+          </Text>
+          {iconRight && <Ionicons name={iconRight} size={size === 'sm' ? 16 : 20} color={v.fg} />}
+        </View>
+        {loading && (
+          <View style={styles.buttonSpinner} pointerEvents="none">
+            <ActivityIndicator color={v.fg} />
+          </View>
         )}
       </Pressable>
     </Animated.View>
@@ -366,9 +370,10 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.xl,
+    paddingHorizontal: space.lg,
   },
+  buttonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, flexShrink: 1 },
+  buttonSpinner: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   iconButton: {
     borderRadius: radius.pill,
     alignItems: 'center',

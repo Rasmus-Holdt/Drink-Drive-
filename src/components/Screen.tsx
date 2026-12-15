@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { config } from '@/lib/config';
@@ -19,6 +19,7 @@ export function Screen({
   scroll = true,
   glow = 1,
   contentStyle,
+  scrollRef,
 }: {
   children: ReactNode;
   title?: string;
@@ -30,6 +31,8 @@ export function Screen({
   scroll?: boolean;
   glow?: number;
   contentStyle?: ViewStyle;
+  /** The scroll view, for screens that scroll to something themselves. */
+  scrollRef?: Ref<ScrollViewInstance>;
 }) {
   const insets = useSafeAreaInsets();
   const header = (title || back || right) && (
@@ -73,6 +76,7 @@ export function Screen({
 
   const body = scroll ? (
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={[styles.content, { paddingBottom: footer ? space.xl : insets.bottom + space.xxl }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}

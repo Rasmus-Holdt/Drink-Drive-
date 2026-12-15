@@ -118,7 +118,7 @@ export function ScorePad({
     <View>
       <Row style={{ justifyContent: 'space-between', marginBottom: space.md }}>
         <T variant="label">Sips · {playerLabel}</T>
-        <Row gap={6}>
+        <Row gap={6} style={styles.status}>
           {saving ? (
             <ActivityIndicator size="small" color={colors.lime} />
           ) : existing ? (
@@ -166,12 +166,6 @@ export function ScorePad({
           </Pressable>
         )}
       </View>
-
-      {needsSips && ((o.challenges && hole.challenge) || o.hazards || o.mulligans) && (
-        <T variant="small" color={colors.textFaint} style={{ marginTop: space.md }}>
-          Pick sips to save challenge, hazards and mulligan.
-        </T>
-      )}
 
       {o.challenges && hole.challenge && (
         <View style={styles.extra}>
@@ -253,18 +247,27 @@ export function ScorePad({
         </View>
       )}
 
-      {preview && (
-        <Row style={styles.preview}>
-          <T variant="small">Hole result</T>
-          <Row gap={space.sm}>
-            <T variant="bodyStrong">{scoreName(preview.toPar, strokes ?? undefined)}</T>
-            <T style={{ fontFamily: fonts.mono, fontSize: 16, color: preview.toPar < 0 ? colors.lime : preview.toPar > 0 ? colors.amber : colors.text }}>
-              {preview.net} ({formatToPar(preview.toPar)})
-            </T>
-            {preview.capped && <T variant="small" color={colors.amber}>capped</T>}
-          </Row>
-        </Row>
-      )}
+      {/* Always there, so the first score doesn't push the page down. */}
+      <Row style={styles.preview}>
+        {preview ? (
+          <>
+            <T variant="small">Hole result</T>
+            <Row gap={space.sm}>
+              <T variant="bodyStrong">{scoreName(preview.toPar, strokes ?? undefined)}</T>
+              <T style={{ fontFamily: fonts.mono, fontSize: 16, color: preview.toPar < 0 ? colors.lime : preview.toPar > 0 ? colors.amber : colors.text }}>
+                {preview.net} ({formatToPar(preview.toPar)})
+              </T>
+              {preview.capped && <T variant="small" color={colors.amber}>capped</T>}
+            </Row>
+          </>
+        ) : (
+          <T variant="small" color={colors.textFaint} numberOfLines={2} style={{ flex: 1 }}>
+            {(o.challenges && hole.challenge) || o.hazards || o.mulligans
+              ? 'Pick sips to save. Challenge, hazards and mulligan save with them.'
+              : 'Pick sips to see the hole result.'}
+          </T>
+        )}
+      </Row>
       {error && (
         <T variant="small" color={colors.danger} style={{ marginTop: space.sm }}>
           {error}
@@ -350,7 +353,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderStrong,
   },
+  status: { height: 20 },
   preview: {
+    minHeight: 48,
     justifyContent: 'space-between',
     marginTop: space.md,
     padding: space.md,

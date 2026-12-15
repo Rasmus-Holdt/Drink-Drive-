@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Celebration, celebrationFor, type CelebrationEvent } from '@/components/Celebration';
@@ -50,6 +50,8 @@ export default function GameScreen() {
 
 function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
   const insets = useSafeAreaInsets();
+  // On short phones the header and action bar shrink, so the score pad isn't squeezed.
+  const compact = useWindowDimensions().height < 700;
   const { profile } = useSession();
   const toast = useToast();
   const { lobby, players, holes, scores } = state;
@@ -167,7 +169,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <GlowBackdrop intensity={0.8} />
       {/* Scoreboard header */}
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+      <View style={[styles.header, { paddingTop: insets.top + (compact ? space.xs : space.sm) }, compact && { paddingBottom: space.sm }]}>
         <Row style={{ justifyContent: 'space-between' }}>
           <IconButton icon="home-outline" label="Home" onPress={goHome} size={40} />
           <Row gap={6}>
@@ -176,13 +178,13 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
             <Pill label={`LIVE · ${lobby.code}`} tone="solid" />
           </Row>
         </Row>
-        <Row style={{ justifyContent: 'space-between', marginTop: space.md, alignItems: 'flex-end' }}>
+        <Row style={{ justifyContent: 'space-between', marginTop: compact ? space.xs : space.md, alignItems: 'flex-end' }}>
           <View>
             <T variant="label" color={colors.lime}>
               {settings.options.gameName ?? 'Hole'}
             </T>
             <Row gap={6} style={{ alignItems: 'baseline' }}>
-              <T style={styles.holeBig}>{String(lobby.currentHole).padStart(2, '0')}</T>
+              <T style={[styles.holeBig, compact && styles.holeBigCompact]}>{String(lobby.currentHole).padStart(2, '0')}</T>
               <T style={styles.holeOf}>/ {String(holes.length).padStart(2, '0')}</T>
             </Row>
           </View>
@@ -196,7 +198,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
             <HeaderStat label="Pos" value={me && me.thru ? `${me.tied ? 'T' : ''}${me.rank}` : '–'} />
           </Row>
         </Row>
-        <View style={styles.progress}>
+        <View style={[styles.progress, compact && { marginTop: space.sm }]}>
           {holes.map((h) => (
             <View
               key={h.number}
@@ -208,7 +210,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
             />
           ))}
         </View>
-        <View style={styles.tabs}>
+        <View style={[styles.tabs, compact && { marginTop: space.sm }]}>
           {TABS.map(([key, label, icon]) => (
             <Pressable
               key={key}
@@ -441,7 +443,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
       )}
 
       {/* Host action bar */}
-      <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
+      <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, compact ? space.sm : space.lg) }, compact && { paddingTop: space.sm }]}>
         {isHost ? (
           <Button
             label={lastHole ? 'Finish game' : `Next hole → ${lobby.currentHole + 1}`}
@@ -480,6 +482,7 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   header: { paddingHorizontal: space.xl, paddingBottom: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   holeBig: { fontFamily: fonts.display, fontSize: 54, lineHeight: 58, color: colors.text, letterSpacing: -2 },
+  holeBigCompact: { fontSize: 38, lineHeight: 42 },
   holeOf: { fontFamily: fonts.mono, fontSize: 18, color: colors.textFaint },
   progress: { flexDirection: 'row', gap: 4, marginTop: space.md },
   progressSeg: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.surface3 },

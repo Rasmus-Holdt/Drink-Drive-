@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { Field } from '@/components/Field';
 import { LobbyGate } from '@/components/LobbyGate';
@@ -50,6 +50,15 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   const [query, setQuery] = useState('');
   const [areas, setAreas] = useState<StartArea[] | null>(null);
   const [replacing, setReplacing] = useState<number | null>(null);
+  // Tapping a pin opens that hole far below the map: scroll it into view.
+  const scroller = useRef<ScrollViewInstance>(null);
+  const holesTop = useRef(0);
+  const holeTops = useRef<Record<number, number>>({});
+  const showHole = (n: number) => {
+    setReplacing(n);
+    const y = holeTops.current[n];
+    if (y !== undefined) scroller.current?.scrollTo({ y: Math.max(0, holesTop.current + y - space.lg), animated: true });
+  };
   const [routeError, setRouteError] = useState<string | null>(null);
   const [editingStart, setEditingStart] = useState(!start);
   const [picking, setPicking] = useState<string | null>(null);
@@ -231,7 +240,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   const footer = isHost ? (
     holes.length ? (
       <Row gap={space.sm}>
-        <Button label="New route" icon="refresh" variant="secondary" onPress={generate} disabled={!!busy} style={{ flex: 1 }} />
+        <Button label="Rebuild" icon="refresh" variant="secondary" onPress={generate} disabled={!!busy} style={{ flex: 1 }} />
         <Button label="Tee off" icon="flag" onPress={teeOff} loading={busy === 'starting'} disabled={!!busy && busy !== 'starting'} style={{ flex: 1.3 }} testID="tee-off" />
       </Row>
     ) : (
@@ -247,7 +256,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   ) : undefined;
 
   return (
-    <Screen eyebrow={`${settings.holes} holes · ${DIFFICULTY_INFO[settings.difficulty].label}`} title={holes.length ? 'Review the course' : 'Plan the route'} footer={footer}>
+    <Screen eyebrow={`${settings.holes} holes · ${DIFFICULTY_INFO[settings.difficulty].label}`} title={holes.length ? 'Review the course' : 'Plan the route'} footer={footer} scrollRef={scroller}>
       {/* Start */}
       <SectionLabel
         right={
@@ -369,7 +378,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
         start={start}
         holes={holes}
         height={280}
-        onSelectHole={isHost ? (n) => setReplacing(n) : undefined}
+        onSelectHole={isHost ? showHole : undefined}
         emptyLabel={
           isHost
             ? start
@@ -420,10 +429,11 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
           >
             Holes
           </SectionLabel>
-          <View style={{ gap: space.sm }}>
+          <View style={{ gap: space.sm }} onLayout={(e) => (holesTop.current = e.nativeEvent.layout.y)}>
             {holes.map((h) => (
               <HoleRow
                 key={h.number}
+                onLayout={(y) => (holeTops.current[h.number] = y)}
                 hole={h}
                 isHost={isHost}
                 replacing={replacing === h.number}
@@ -476,7 +486,9 @@ function HoleRow({
   alternates,
   onReplace,
   busy,
+  onLayout,
 }: {
+  onLayout: (y: number) => void;
   hole: Hole;
   isHost: boolean;
   replacing: boolean;
@@ -491,7 +503,7 @@ function HoleRow({
   );
   const v = hole.venue;
   return (
-    <View style={[styles.holeCard, replacing && { borderColor: colors.lime }]}>
+    <View style={[styles.holeCard, replacing && { borderColor: colors.lime }]} onLayout={(e) => onLayout(e.nativeEvent.layout.y)}>
       <Pressable onPress={isHost ? onToggleReplace : undefined} disabled={!isHost} accessibilityRole={isHost ? 'button' : undefined}>
         <Row gap={space.md} style={{ alignItems: 'flex-start' }}>
           <View style={styles.holeNum}>
