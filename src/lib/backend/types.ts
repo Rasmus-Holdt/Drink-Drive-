@@ -3,6 +3,7 @@ import type {
   HistoryItem,
   LatLng,
   LobbyState,
+  PlaceSuggestion,
   Profile,
   RouteLeg,
   ScoreInput,
@@ -134,6 +135,10 @@ export interface Backend {
   // Maps (proxied server-side in production)
   searchVenues(params: VenueSearch): Promise<Venue[]>;
   searchStartArea(query: string, near?: LatLng): Promise<StartArea[]>;
+  /** Suggestions while typing. Calls with the same `sessionToken` up to `locateSuggestion` are one session. */
+  suggestStartAreas(input: string, sessionToken: string, near?: LatLng): Promise<PlaceSuggestion[]>;
+  /** Coordinates for a picked suggestion. Ends the session: use a new token for the next search. */
+  locateSuggestion(suggestion: PlaceSuggestion, sessionToken: string): Promise<StartArea>;
   walkingRoute(points: LatLng[]): Promise<RouteLeg[]>;
 
   // Premium

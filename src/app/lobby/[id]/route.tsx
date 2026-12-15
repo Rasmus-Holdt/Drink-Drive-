@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Field } from '@/components/Field';
 import { LobbyGate } from '@/components/LobbyGate';
 import { GameMap } from '@/components/map/GameMap';
+import { GoogleMapsAttribution } from '@/components/map/GoogleMapsAttribution';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Banner, Button, Card, Pill, Row, SectionLabel, T } from '@/components/ui';
@@ -19,10 +20,12 @@ import { formatDistance, formatWalk, haversine, planRoute } from '@/lib/game/rou
 import { DIFFICULTY_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
-import { rememberPosition } from '@/lib/location';
+import { usePlaceSuggestions } from '@/lib/hooks/usePlaceSuggestions';
+import { rememberPosition, useKnownPosition } from '@/lib/location';
 import { venueTypeLabel } from '@/lib/maps';
+import { suggestionLabel } from '@/lib/places';
 import { colors, fonts, radius, space } from '@/lib/theme';
-import type { Hole, LatLng, LobbyState, StartArea, Venue } from '@/lib/types';
+import type { Hole, LatLng, LobbyState, PlaceSuggestion, StartArea, Venue } from '@/lib/types';
 
 export default function RouteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,7 +37,7 @@ export default function RouteScreen() {
   );
 }
 
-type Busy = null | 'locating' | 'searching' | 'generating' | 'replacing' | 'starting' | 'pars';
+type Busy = null | 'locating' | 'searching' | 'picking' | 'generating' | 'replacing' | 'starting' | 'pars';
 
 function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void }) {
   const { profile } = useSession();
@@ -49,6 +52,12 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   const [replacing, setReplacing] = useState<number | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [editingStart, setEditingStart] = useState(!start);
+  const [picking, setPicking] = useState<string | null>(null);
+  const choosingStart = isHost && (editingStart || !start);
+  // Suggestions lean towards where the user is (only if location access was already granted), else
+  // towards the current start.
+  const here = useKnownPosition(choosingStart);
+  const suggest = usePlaceSuggestions(query, here ?? start, choosingStart && !areas);
 
   const totals = useMemo(
     () => ({
@@ -99,7 +108,27 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
     }
   };
 
+  const onQueryChange = (text: string) => {
+    setQuery(text);
+    setAreas(null); // typing again brings the suggestions back
+  };
+
+  const pickSuggestion = async (suggestion: PlaceSuggestion) => {
+    setBusy('picking');
+    setPicking(suggestion.placeId);
+    try {
+      await chooseStart(await suggest.pick(suggestion));
+    } catch (e) {
+      fail(e);
+    } finally {
+      setPicking(null);
+      setBusy(null);
+    }
+  };
+
+  // The Search button / Enter stay as a fallback: a full text search instead of suggestions.
   const searchAreas = async () => {
+    suggest.reset();
     setBusy('searching');
     try {
       setAreas(await backend.searchStartArea(query, start ?? undefined));
@@ -260,7 +289,9 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
               <Field
                 placeholder={config.devMode ? 'e.g. Copenhagen' : 'e.g. Soho, London'}
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={onQueryChange}
+                autoComplete="off"
+                autoCorrect={false}
                 returnKeyType="search"
                 onSubmitEditing={searchAreas}
                 testID="start-search"
@@ -273,6 +304,42 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
               Dev mode: searches a fixed list of sample areas.
             </T>
           )}
+          {!areas && (suggest.suggestions.length > 0 || suggest.loading || suggest.empty || suggest.error) && (
+            <View style={{ marginTop: space.md, gap: space.xs }} testID="start-suggestions">
+              {suggest.suggestions.map((s) => (
+                <Pressable
+                  key={s.placeId}
+                  onPress={() => pickSuggestion(s)}
+                  disabled={!!busy}
+                  style={styles.areaRow}
+                  accessibilityRole="button"
+                  accessibilityLabel={suggestionLabel(s)}
+                >
+                  <Ionicons name="location" size={16} color={colors.lime} />
+                  <View style={{ flex: 1 }}>
+                    <T variant="bodyStrong" numberOfLines={1}>
+                      {s.mainText}
+                    </T>
+                    {s.secondaryText ? (
+                      <T variant="small" numberOfLines={1}>
+                        {s.secondaryText}
+                      </T>
+                    ) : null}
+                  </View>
+                  {picking === s.placeId && <ActivityIndicator color={colors.lime} />}
+                </Pressable>
+              ))}
+              {suggest.loading && suggest.suggestions.length === 0 && (
+                <Row gap={space.sm}>
+                  <ActivityIndicator size="small" color={colors.lime} />
+                  <T variant="small">Looking up places…</T>
+                </Row>
+              )}
+              {suggest.empty && <T variant="small">No suggestions. Press Search to look wider.</T>}
+              {suggest.error && <T variant="small">Suggestions are unavailable right now. Press Search instead.</T>}
+              {!config.devMode && suggest.suggestions.length > 0 && <GoogleMapsAttribution />}
+            </View>
+          )}
           {areas && (
             <View style={{ marginTop: space.md, gap: space.xs }}>
               {areas.length === 0 && <T variant="small">No places found. Try another search.</T>}
@@ -284,6 +351,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
                   </T>
                 </Pressable>
               ))}
+              {!config.devMode && areas.length > 0 && <GoogleMapsAttribution />}
             </View>
           )}
           {start && (

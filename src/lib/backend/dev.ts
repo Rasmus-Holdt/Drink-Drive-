@@ -21,6 +21,7 @@ import type {
   LatLng,
   LobbyState,
   LobbyStatus,
+  PlaceSuggestion,
   Profile,
   RouteLeg,
   Score,
@@ -576,6 +577,23 @@ export class DevBackend implements Backend {
     const matches = SAMPLE_AREAS.filter((a) => a.label.toLowerCase().includes(q));
     const list = matches.length ? matches : SAMPLE_AREAS;
     return near ? [...list].sort((a, b) => haversine(near, a) - haversine(near, b)) : list;
+  }
+
+  async suggestStartAreas(input: string, _sessionToken: string, near?: LatLng): Promise<PlaceSuggestion[]> {
+    await new Promise((r) => setTimeout(r, 120));
+    const q = input.trim().toLowerCase();
+    const list = SAMPLE_AREAS.map((a, i) => ({ a, i })).filter(({ a }) => a.label.toLowerCase().includes(q));
+    if (near) list.sort((x, y) => haversine(near, x.a) - haversine(near, y.a));
+    return list.map(({ a, i }) => {
+      const [main, rest] = a.label.split(' · ');
+      return { placeId: `sample-area-${i}`, mainText: main, secondaryText: rest ?? '' };
+    });
+  }
+
+  async locateSuggestion(suggestion: PlaceSuggestion): Promise<StartArea> {
+    const area = SAMPLE_AREAS[Number(suggestion.placeId.replace('sample-area-', ''))];
+    if (!area) throw new BackendError('MAPS_UNAVAILABLE');
+    return area;
   }
 
   async walkingRoute(points: LatLng[]): Promise<RouteLeg[]> {

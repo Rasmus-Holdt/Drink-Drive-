@@ -5,7 +5,20 @@ import { AppState, Platform } from 'react-native';
 
 import { billing } from '../billing';
 import { config } from '../config';
-import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue } from '../types';
+import type {
+  GameSettings,
+  HistoryItem,
+  LatLng,
+  LobbyState,
+  PlaceSuggestion,
+  Player,
+  Profile,
+  RouteLeg,
+  ScoreInput,
+  StartArea,
+  Venue,
+} from '../types';
+import { suggestionLabel } from '../places';
 import { lobbyChannelTopic } from './realtime';
 import { BackendError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
 
@@ -294,6 +307,21 @@ export class SupabaseBackend implements Backend {
   async searchStartArea(query: string, near?: LatLng): Promise<StartArea[]> {
     const data = await this.invoke<{ areas: StartArea[] }>('places', { action: 'text', query, ...near });
     return data.areas;
+  }
+
+  async suggestStartAreas(input: string, sessionToken: string, near?: LatLng): Promise<PlaceSuggestion[]> {
+    const data = await this.invoke<{ suggestions: PlaceSuggestion[] }>('places', {
+      action: 'autocomplete',
+      input,
+      sessionToken,
+      ...near,
+    });
+    return data.suggestions;
+  }
+
+  async locateSuggestion(suggestion: PlaceSuggestion, sessionToken: string): Promise<StartArea> {
+    const { lat, lng } = await this.invoke<LatLng>('places', { action: 'locate', placeId: suggestion.placeId, sessionToken });
+    return { lat, lng, label: suggestionLabel(suggestion) };
   }
 
   async walkingRoute(points: LatLng[]): Promise<RouteLeg[]> {
