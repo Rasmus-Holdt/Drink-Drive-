@@ -11,7 +11,7 @@ import { space } from '@/lib/theme';
 import type { Profile } from '@/lib/types';
 
 export default function SignIn() {
-  const { next } = useLocalSearchParams<{ next?: string }>();
+  const { next, code } = useLocalSearchParams<{ next?: string; code?: string }>();
   const { profile, setProfile } = useSession();
   const toast = useToast();
 
@@ -29,7 +29,7 @@ export default function SignIn() {
         toast((e as Error).message, { tone: 'error' });
         router.replace('/');
       }
-    } else if (next === 'join') router.replace('/join');
+    } else if (next === 'join') router.replace({ pathname: '/join', params: code ? { code } : {} });
     else if (next === 'profile') router.replace('/profile');
     else router.replace('/');
   };

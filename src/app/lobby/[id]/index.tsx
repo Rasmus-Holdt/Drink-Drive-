@@ -14,6 +14,7 @@ import { confirm } from '@/lib/confirm';
 import { DIFFICULTY_INFO, FREE_MAX_PLAYERS, maxPlayers, PREMIUM_MAX_PLAYERS, VENUE_MIX_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
+import { inviteMessage } from '@/lib/invite';
 import { lastLobby } from '@/lib/lastLobby';
 import { isGoogleStart } from '@/lib/places';
 import { colors, fonts, space } from '@/lib/theme';
@@ -60,7 +61,7 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
   // Can be over the cap when the host's Premium lapsed: those players stay, nobody new gets in.
   const full = players.length >= max;
 
-  const invite = `Join my Drink & Drive? pub golf game! Code: ${lobby.code}\n\nOpen the app → Join with code.`;
+  const invite = inviteMessage(lobby.code);
 
   const copy = async () => {
     await Clipboard.setStringAsync(lobby.code);

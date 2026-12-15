@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
 import { Button, haptic, T } from '@/components/ui';
 import { backend, BackendError } from '@/lib/backend';
+import { useSession } from '@/lib/hooks/session';
 import { lastLobby } from '@/lib/lastLobby';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
@@ -13,10 +14,16 @@ const VALID = /^[A-HJ-NP-Z2-9]$/;
 
 export default function Join() {
   const params = useLocalSearchParams<{ code?: string }>();
+  const { profile } = useSession();
   const [code, setCode] = useState((params.code ?? '').toUpperCase().slice(0, LENGTH));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // Opened from an invite link without a profile yet: pick a name first, then come back with the code.
+  useEffect(() => {
+    if (!profile) router.replace({ pathname: '/welcome', params: { next: 'join', ...(params.code ? { code: params.code } : {}) } });
+  }, [profile, params.code]);
 
   const onChange = (raw: string) => {
     setError(null);

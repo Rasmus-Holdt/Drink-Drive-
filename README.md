@@ -77,6 +77,7 @@ tests/                      Logic tests + full SQL/RLS test in PGlite
 - In final results, a hole a player never scored counts as that hole's maximum (the cap, or double par with the cap off), or as the worst score anyone actually took there if that is higher. Skipping holes can't win.
 - The profile's game history ranks games with exactly the same rules as the results screen.
 - A player the host removes is banned from that lobby and can't rejoin with the code.
+- "Share invite" sends a link that opens Join with the code filled in (a new player picks a name first and comes straight back to it). With `EXPO_PUBLIC_WEB_URL` set, the link is `<web address>/join?code=…`, which is tappable in any chat app. Without it, the web app uses its own address and the phone app a `drinkdrive://join?code=…` link. To make https links open the phone app directly, add universal links / app links for that domain later.
 - A lobby takes 4 players, or 16 when the host has Premium.
 - Players score themselves. The host can score for anyone and controls when the group moves to the next hole.
 

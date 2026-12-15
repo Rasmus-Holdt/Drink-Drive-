@@ -20,6 +20,8 @@ export const config = {
    * Cloud to the Maps JavaScript API and your web domains. Without it, web shows the route schematic.
    */
   googleMapsWebKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY?.trim() ?? '',
+  /** Public address of the web app (e.g. https://drinkdrive.app), used for invite links. Optional. */
+  webUrl: process.env.EXPO_PUBLIC_WEB_URL?.trim().replace(/\/+$/, '') ?? '',
   /** RevenueCat public SDK keys (safe to ship). Without them the Upgrade button says billing isn't set up. */
   revenueCatIosKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim() ?? '',
   revenueCatAndroidKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY?.trim() ?? '',
