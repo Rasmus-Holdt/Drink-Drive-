@@ -8,6 +8,16 @@ const androidMapsKey = process.env.GOOGLE_MAPS_ANDROID_KEY;
 // From `npx eas-cli@latest init` (it can't edit a dynamic app.config.ts, so it prints the id):
 // put it in .env.local and in the EAS environment as EAS_PROJECT_ID.
 const easProjectId = process.env.EAS_PROJECT_ID;
+// With a web address, invite links are https://<host>/join?code=…. These settings make that link open
+// the installed app (universal links / app links) instead of the browser. The domain must also serve
+// /.well-known/apple-app-site-association and /.well-known/assetlinks.json (see README).
+const webHost = (() => {
+  try {
+    return process.env.EXPO_PUBLIC_WEB_URL ? new URL(process.env.EXPO_PUBLIC_WEB_URL).host : null;
+  } catch {
+    return null;
+  }
+})();
 
 const config: ExpoConfig = {
   name: 'Drink & Drive?',
@@ -22,6 +32,7 @@ const config: ExpoConfig = {
     bundleIdentifier: 'app.drinkdrive.game',
     // Only standard HTTPS (Supabase, Google, RevenueCat): exempt, so no export-compliance question per build.
     config: { usesNonExemptEncryption: false },
+    ...(webHost ? { associatedDomains: [`applinks:${webHost}`] } : {}),
     infoPlist: {
       NSLocationWhenInUseUsageDescription:
         'Drink & Drive? uses your location to find venues near your starting point and plan a walking route.',
@@ -36,6 +47,18 @@ const config: ExpoConfig = {
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
+    ...(webHost
+      ? {
+          intentFilters: [
+            {
+              action: 'VIEW',
+              autoVerify: true,
+              data: [{ scheme: 'https', host: webHost, pathPrefix: '/join' }],
+              category: ['BROWSABLE', 'DEFAULT'],
+            },
+          ],
+        }
+      : {}),
     predictiveBackGestureEnabled: false,
   },
   web: {
