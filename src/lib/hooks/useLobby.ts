@@ -1,4 +1,6 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 
 import { backend, BackendError } from '../backend';
 import type { LobbyState, Player } from '../types';
@@ -120,6 +122,20 @@ function release(lobbyId: string, sub: Subscriber) {
   if (!entry.snapshot.state) entries.delete(lobbyId);
 }
 
+/**
+ * Fetches every lobby on screen now: when the app comes back to the foreground (a locked phone may
+ * have missed realtime events for a while) and after a Premium purchase, which unlocks settings.
+ */
+export function reloadOpenLobbies() {
+  entries.forEach((entry) => {
+    if (entry.subscribers.size) void entry.load();
+  });
+}
+
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') reloadOpenLobbies();
+});
+
 /** Forgets cached lobbies: on sign-out and account deletion (or one lobby after losing access). */
 export function clearLobbyCache(lobbyId?: string) {
   for (const [id, entry] of entries) {
@@ -154,6 +170,15 @@ export function useLobby(lobbyId: string | undefined) {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   const reload = useCallback(() => (lobbyId ? entries.get(lobbyId)?.load() ?? Promise.resolve() : Promise.resolve()), [lobbyId]);
+  // Coming back to a screen (e.g. from Premium or settings) refetches straight away. The first focus
+  // is the mount, which already fetches.
+  const focusedBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedBefore.current) void reload();
+      focusedBefore.current = true;
+    }, [reload]),
+  );
   const dismissEvent = useCallback((id: number) => setEvents((e) => e.filter((x) => x.id !== id)), []);
 
   return { state: snapshot.state, error: snapshot.error, reload, events, dismissEvent };

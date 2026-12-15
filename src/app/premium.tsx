@@ -14,6 +14,7 @@ import { DEV_PROMO_CODE } from '@/lib/backend/dev';
 import { billing } from '@/lib/billing';
 import { FREE_MAX_PLAYERS, PREMIUM_MAX_PLAYERS } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
+import { reloadOpenLobbies } from '@/lib/hooks/useLobby';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
 // App Store / Google Play rules: digital upgrades in the native apps go through store billing only,
@@ -53,6 +54,7 @@ export default function Premium() {
     try {
       const p = await backend.purchasePremium();
       setProfile(p);
+      reloadOpenLobbies();
       toast('Premium unlocked for your lobbies', { tone: 'success', icon: 'sparkles' });
     } catch (e) {
       if ((e as { code?: string }).code !== 'PURCHASE_CANCELLED') toast((e as Error).message, { tone: 'error' });
@@ -67,6 +69,7 @@ export default function Premium() {
     try {
       const p = await backend.restorePurchases();
       setProfile(p);
+      reloadOpenLobbies();
       toast(p.isPremium ? 'Purchases restored. Premium is active.' : 'No Premium purchase found for this account.', {
         tone: p.isPremium ? 'success' : 'default',
         icon: p.isPremium ? 'sparkles' : 'information-circle',
@@ -85,6 +88,7 @@ export default function Premium() {
     try {
       const p = await backend.redeemPromo(promo);
       setProfile(p);
+      reloadOpenLobbies();
       setPromo('');
       toast('Code redeemed — Premium active', { tone: 'success', icon: 'sparkles' });
     } catch (e) {

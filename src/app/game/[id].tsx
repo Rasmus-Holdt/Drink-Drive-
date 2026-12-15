@@ -43,14 +43,16 @@ export default function GameScreen() {
   useEffect(() => {
     if (id) lastLobby.set(id);
   }, [id]);
+  // Still showing the last scores we have, but they may be out of date.
+  const offline = !!error && (error.code === 'NETWORK' || error.code === 'UNKNOWN');
   return (
     <LobbyGate state={state} error={error} phase="game">
-      {(s) => <Game state={s} reload={reload} />}
+      {(s) => <Game state={s} reload={reload} offline={offline} />}
     </LobbyGate>
   );
 }
 
-function Game({ state, reload }: { state: LobbyState; reload: () => Promise<void> }) {
+function Game({ state, reload, offline }: { state: LobbyState; reload: () => Promise<void>; offline: boolean }) {
   const insets = useSafeAreaInsets();
   // On short phones the header and action bar shrink, so the score pad isn't squeezed.
   const compact = useWindowDimensions().height < 700;
@@ -253,6 +255,14 @@ function Game({ state, reload }: { state: LobbyState; reload: () => Promise<void
             />
           ))}
         </View>
+        {offline && (
+          <Row gap={6} style={styles.offline}>
+            <Ionicons name="cloud-offline-outline" size={14} color={colors.amber} />
+            <T variant="small" color={colors.amber} style={{ flex: 1 }} numberOfLines={1}>
+              No connection. Scores may be out of date.
+            </T>
+          </Row>
+        )}
         <View style={[styles.tabs, compact && { marginTop: space.sm }]}>
           {TABS.map(([key, label, icon]) => (
             <Pressable
@@ -529,6 +539,7 @@ function HeaderStat({ label, value, color = colors.text }: { label: string; valu
 
 const styles = StyleSheet.create({
   hidden: { display: 'none' },
+  offline: { marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.amberTint },
   header: { paddingHorizontal: space.xl, paddingBottom: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   holeBig: { fontFamily: fonts.display, fontSize: 54, lineHeight: 58, color: colors.text, letterSpacing: -2 },
   holeBigCompact: { fontSize: 38, lineHeight: 42 },
