@@ -15,6 +15,9 @@ export const VENUE_TYPES: Record<string, string[]> = {
   alcohol_free: CAFES,
 };
 
+/** Used when the request doesn't say. Matches DEFAULT_VENUE_MIX in the app: bars and pubs only. */
+export const DEFAULT_MIX = 'bars';
+
 /** With fewer reviews than this, a rating says little (one five-star review from the owner). */
 export const MIN_REVIEWS = 10;
 /** Used when the request doesn't say. Matches DEFAULT_SETTINGS.minRating in the app. */

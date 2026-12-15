@@ -15,6 +15,11 @@ export const maxPlayers = (premium: boolean) => (premium ? PREMIUM_MAX_PLAYERS :
 export const MIN_RATING_OPTIONS = [0, 3.5, 4, 4.5] as const;
 /** New lobbies skip venues rated below this. Mirrored by default_settings() in the database. */
 export const DEFAULT_MIN_RATING = 3.5;
+/**
+ * New lobbies only pick bars and pubs; the host can switch to Mixed or Alcohol-free in settings.
+ * Mirrored by default_settings() in the database and the places function's fallback.
+ */
+export const DEFAULT_VENUE_MIX: VenueMix = 'bars';
 /** Venues also need this many Google reviews (see supabase/functions/places/venues.ts). */
 export const MIN_VENUE_REVIEWS = 10;
 
@@ -23,7 +28,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   difficulty: 'medium',
   start: null,
   walkRadius: 'standard',
-  venueMix: 'mixed',
+  venueMix: DEFAULT_VENUE_MIX,
   minRating: DEFAULT_MIN_RATING,
   options: {
     scoreCap: true,
@@ -89,6 +94,7 @@ export function sanitizeSettings(settings: GameSettings, premium: boolean): Game
   return {
     ...settings,
     holes,
+    venueMix: settings.venueMix in VENUE_MIX_INFO ? settings.venueMix : DEFAULT_VENUE_MIX,
     minRating: MIN_RATING_OPTIONS.includes(settings.minRating as never) ? settings.minRating : DEFAULT_MIN_RATING,
     options: {
       scoreCap: settings.options.scoreCap,

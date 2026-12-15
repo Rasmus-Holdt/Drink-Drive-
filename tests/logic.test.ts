@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS } from '../src/lib/game/rules';
 import { computeAwards } from '../src/lib/game/awards';
 import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from '../src/components/map/camera';
 import { holeLook, routeLegs } from '../src/components/map/legs';
-import { DEFAULT_MIN_RATING, MIN_VENUE_REVIEWS, sanitizeSettings } from '../src/lib/game/rules';
+import { DEFAULT_MIN_RATING, DEFAULT_VENUE_MIX, MIN_VENUE_REVIEWS, sanitizeSettings } from '../src/lib/game/rules';
 import * as places from '../supabase/functions/places/venues';
 import type { LatLng } from '../src/lib/types';
 let fail = 0; const ok = (c: boolean, m: string) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) fail++; };
@@ -87,4 +87,8 @@ ok(!good({ location: at, rating: 4.5, userRatingCount: 80, businessStatus: 'CLOS
 ok(!places.VENUE_TYPES.mixed.some((t) => t.includes('restaurant')) && places.VENUE_TYPES.alcohol_free.every((t) => !places.VENUE_TYPES.bars.includes(t)), 'no restaurants in Mixed; no bars in Alcohol-free');
 ok(places.DEFAULT_MIN_RATING === DEFAULT_MIN_RATING && places.MIN_REVIEWS === MIN_VENUE_REVIEWS && DEFAULT_SETTINGS.minRating === 3.5, 'app and places function agree on the defaults');
 ok(sanitizeSettings({ ...DEFAULT_SETTINGS, minRating: 2 }, false).minRating === 3.5 && sanitizeSettings({ ...DEFAULT_SETTINGS, minRating: 0 }, false).minRating === 0, 'invalid rating falls back to 3.5; "Any" is kept');
+// default venue mix: bars & pubs; Mixed and Alcohol-free can still be picked
+ok(DEFAULT_SETTINGS.venueMix === 'bars' && DEFAULT_VENUE_MIX === 'bars' && places.DEFAULT_MIX === DEFAULT_VENUE_MIX, 'new lobbies default to bars & pubs, in the app and the places function');
+ok(sanitizeSettings({ ...DEFAULT_SETTINGS, venueMix: 'mixed' }, false).venueMix === 'mixed' && sanitizeSettings({ ...DEFAULT_SETTINGS, venueMix: 'alcohol_free' }, false).venueMix === 'alcohol_free', 'Mixed and Alcohol-free are kept');
+ok(sanitizeSettings({ ...DEFAULT_SETTINGS, venueMix: 'nope' as never }, false).venueMix === 'bars' && sanitizeSettings({ ...DEFAULT_SETTINGS, venueMix: undefined as never }, false).venueMix === 'bars', 'missing or invalid venue mix falls back to bars');
 process.exit(fail?1:0);

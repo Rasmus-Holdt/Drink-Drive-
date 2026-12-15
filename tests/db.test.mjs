@@ -134,6 +134,18 @@ await as(D, 'select update_settings($1,$2)', [fresh, { holes: 4, difficulty: 'ea
 check(Number((await q('select settings from lobbies where id=$1', [fresh])).rows[0].settings.minRating) === 3.5, 'missing minRating falls back to 3.5');
 await as(D, 'select update_settings($1,$2)', [fresh, { holes: 4, minRating: 0 }]);
 check(Number((await q('select settings from lobbies where id=$1', [fresh])).rows[0].settings.minRating) === 0, '"Any" rating is kept');
+// default venue mix: bars & pubs for new lobbies; Mixed and Alcohol-free can still be chosen
+const mixOf = async (id) => (await q('select settings from lobbies where id=$1', [id])).rows[0].settings.venueMix;
+const mixLobby = (await as(D, 'select create_lobby() as id'))[0].id;
+check(await mixOf(mixLobby) === 'bars', 'new lobby defaults to bars & pubs');
+await as(D, 'select update_settings($1,$2)', [mixLobby, { holes: 4 }]);
+check(await mixOf(mixLobby) === 'bars', 'missing venueMix falls back to bars');
+await as(D, 'select update_settings($1,$2)', [mixLobby, { holes: 4, venueMix: 'mixed' }]);
+check(await mixOf(mixLobby) === 'mixed', 'Mixed can still be chosen');
+await as(D, 'select update_settings($1,$2)', [mixLobby, { holes: 4, venueMix: 'alcohol_free' }]);
+check(await mixOf(mixLobby) === 'alcohol_free', 'Alcohol-free can still be chosen');
+await as(D, 'select update_settings($1,$2)', [mixLobby, { holes: 4, venueMix: 'brunch' }]);
+check(await mixOf(mixLobby) === 'bars', 'invalid venueMix falls back to bars');
 // lobby size: free hosts get 4 players, Premium hosts 16; a lapse keeps who's in but lets nobody new in
 const crew = Array.from({ length: 18 }, (_, i) => `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`);
 for (const id of crew) await q(`insert into auth.users values ($1, $2)`, [id, { display_name: 'P' + id.slice(-2) }]);

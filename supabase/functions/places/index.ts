@@ -8,7 +8,7 @@
 // JWT verification is enforced by the Supabase gateway (verify_jwt = true).
 import { corsHeaders, error, isFiniteCoord, json, serverKey } from '../_shared/http.ts';
 import { rateLimit } from '../_shared/limits.ts';
-import { isGoodVenue, minRatingFrom, VENUE_TYPES } from './venues.ts';
+import { DEFAULT_MIX, isGoodVenue, minRatingFrom, VENUE_TYPES } from './venues.ts';
 
 const NEARBY_FIELDS = [
   'places.id', 'places.displayName', 'places.formattedAddress', 'places.location', 'places.rating',
@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
       const { lat, lng } = body;
       if (!isFiniteCoord(lat, lng)) return error('BAD_REQUEST', 400, 'lat/lng');
       const radius = Math.min(5000, Math.max(200, Number(body.radius) || 1500));
-      const types = VENUE_TYPES[String(body.mix)] ?? VENUE_TYPES.mixed;
+      const types = VENUE_TYPES[String(body.mix)] ?? VENUE_TYPES[DEFAULT_MIX];
       const minRating = minRatingFrom(body.minRating);
 
       // Two passes (popularity + distance) give a denser, better-spread candidate pool

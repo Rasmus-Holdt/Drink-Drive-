@@ -11,7 +11,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
-import { DEFAULT_SETTINGS, DIFFICULTY_INFO, maxPlayers, sanitizeSettings } from '../game/rules';
+import { DEFAULT_SETTINGS, DEFAULT_VENUE_MIX, DIFFICULTY_INFO, maxPlayers, sanitizeSettings } from '../game/rules';
 import { estimateLeg, haversine } from '../game/route';
 import { hashString, mulberry32 } from '../game/random';
 import type {
@@ -142,7 +142,7 @@ const TYPES: Record<string, string[]> = {
 
 function sampleVenues(params: VenueSearch): Venue[] {
   const rand = mulberry32(hashString(`${params.lat.toFixed(3)}:${params.lng.toFixed(3)}:${params.mix}`));
-  const types = TYPES[params.mix] ?? TYPES.mixed;
+  const types = TYPES[params.mix] ?? TYPES[DEFAULT_VENUE_MIX];
   const out: Venue[] = [];
   for (let i = 0; i < 26; i++) {
     const dist = params.radius * Math.sqrt(rand()) * 0.95;
