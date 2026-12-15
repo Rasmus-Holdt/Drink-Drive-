@@ -115,7 +115,7 @@ export class SupabaseBackend implements Backend {
     if (error) {
       if (error instanceof FunctionsHttpError) {
         const payload = await error.context.json().catch(() => ({}));
-        throw toBackendError({ message: payload?.error ?? 'MAPS_UNAVAILABLE' });
+        throw toBackendError({ message: payload?.error ?? (fn === 'places' || fn === 'walking-route' ? 'MAPS_UNAVAILABLE' : 'UNKNOWN') });
       }
       throw toBackendError(error);
     }
@@ -257,6 +257,12 @@ export class SupabaseBackend implements Backend {
 
   async signOut(): Promise<void> {
     await this.client.auth.signOut();
+  }
+
+  async deleteAccount(): Promise<void> {
+    await this.invoke('delete-account', { confirm: 'DELETE' });
+    // The user no longer exists server-side; just drop the local session.
+    await this.client.auth.signOut({ scope: 'local' });
   }
 
   onAuthChange(cb: () => void): () => void {

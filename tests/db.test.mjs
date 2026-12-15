@@ -156,5 +156,37 @@ check(await tryJoin(guests[14]) === big, 'Premium lapses: a player already in ca
 check(isFull(await tryJoin(guests[16]), 'FREE_LIMIT'), 'Premium lapses: nobody new gets in');
 for (const g of guests.slice(2, 15)) await as(boss, 'select kick_player($1,$2)', [big, g]);
 check(await tryJoin(guests[16]) === big && isFull(await tryJoin(guests[15]), 'FREE_LIMIT'), 'back under the free cap: one seat opens, then full again');
+// account deletion (auth.users delete → profiles cascade), A is a premium host here
+// l3: A hosts a premium game in progress with B. l4: A hosts a waiting lobby with B (12 holes).
+const l3 = (await as(A, 'select create_lobby() as id'))[0].id;
+const l3code = (await q('select code from lobbies where id=$1',[l3])).rows[0].code;
+await as(B, 'select join_lobby($1)', [l3code]);
+await as(A, 'select update_settings($1,$2)', [l3, {holes:4, difficulty:'easy', options:{challenges:true, mulligans:true}}]);
+await as(A, 'select set_route($1,$2,$3)', [l3, JSON.stringify([1,2,3,4].map(n=>({number:n, par:4, venue:venue(n), challenge:'c', leg:null}))), '[]']);
+await as(A, 'select start_game($1)', [l3]);
+await as(A, 'select submit_score($1,1,$2,3,0,false,null)', [l3, B]);
+const l4 = (await as(A, 'select create_lobby() as id'))[0].id;
+await as(B, 'select join_lobby($1)', [(await q('select code from lobbies where id=$1',[l4])).rows[0].code]);
+await as(A, 'select update_settings($1,$2)', [l4, {holes:12, difficulty:'easy', options:{challenges:true}}]);
+const historyBefore = (await as(B, 'select list_history() h'))[0].h;
+check((await q('select count(*) c from scores where entered_by=$1 and user_id<>$1',[A])).rows[0].c > 0, 'setup: A typed in scores for B');
+await q('delete from auth.users where id=$1', [A]);
+check((await q('select count(*) c from profiles where id=$1',[A])).rows[0].c == 0, 'deleting the auth user deletes the profile');
+const finished = (await q('select host_id, status from lobbies where id=$1',[lobby])).rows[0];
+check(finished?.host_id === B && finished.status === 'finished', 'finished game survives; B is now host');
+const historyAfter = (await as(B, 'select list_history() h'))[0].h;
+check(historyAfter.length === historyBefore.length && historyAfter.some(h=>h.lobbyId===lobby), "B's history keeps the game A hosted");
+check((await q('select count(*) c from scores where lobby_id=$1 and user_id=$2',[lobby, B])).rows[0].c == 1, "B's scores survive");
+check((await q('select count(*) c from scores where user_id=$1',[A])).rows[0].c == 0, "A's own scores are deleted");
+check((await q('select entered_by from scores where lobby_id=$1 and user_id=$2 and hole_number=1',[lobby, B])).rows[0].entered_by === null, 'scores A typed for B keep their value, entered_by is cleared');
+const ban = (await q('select banned_by from lobby_bans where lobby_id=$1 and user_id=$2',[lobby, C])).rows[0];
+check(ban && ban.banned_by === null, "a ban issued by A stays in force");
+check((await q('select count(*) c from lobbies where id=$1',[l2])).rows[0].c == 0, 'a lobby only A was in is deleted');
+const playing = (await q('select host_id, status, settings from lobbies where id=$1',[l3])).rows[0];
+check(playing.host_id === B && playing.status === 'playing' && playing.settings.options.challenges === true, 'game in progress continues under B with its settings');
+const waiting = (await q('select host_id, settings from lobbies where id=$1',[l4])).rows[0];
+check(waiting.host_id === B && waiting.settings.holes === 9 && waiting.settings.options.challenges === false, 'waiting lobby goes to B with free settings');
+await as(B, 'select advance_hole($1)', [l3]);
+check(true, 'new host can run the game');
 console.log(failures ? `${failures} FAILED` : 'all db checks passed');
 process.exit(failures ? 1 : 0);
