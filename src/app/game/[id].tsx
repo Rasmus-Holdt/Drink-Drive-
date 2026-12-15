@@ -29,6 +29,8 @@ import { goHome } from '@/lib/nav';
 
 type Tab = 'play' | 'map' | 'board';
 
+const MOVE_LOCK_MS = 800;
+
 const TABS = [
   ['play', 'Play', 'golf'],
   ['map', 'Map', 'map'],
@@ -48,7 +50,7 @@ export default function GameScreen() {
   );
 }
 
-function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
+function Game({ state, reload }: { state: LobbyState; reload: () => Promise<void> }) {
   const insets = useSafeAreaInsets();
   // On short phones the header and action bar shrink, so the score pad isn't squeezed.
   const compact = useWindowDimensions().height < 700;
@@ -86,11 +88,12 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
   const prevHole = useRef(lobby.currentHole);
   useEffect(() => {
     if (lobby.currentHole !== prevHole.current) {
+      const back = lobby.currentHole < prevHole.current;
       prevHole.current = lobby.currentHole;
       setScoringHole(lobby.currentHole);
       setTarget(profile?.id ?? '');
       haptic('success');
-      toast(`On to hole ${lobby.currentHole}!`, { icon: 'flag', tone: 'success' });
+      toast(back ? `Back to hole ${lobby.currentHole}` : `On to hole ${lobby.currentHole}!`, { icon: 'flag', tone: back ? 'default' : 'success' });
     }
   }, [lobby.currentHole, profile?.id, toast]);
 
@@ -148,7 +151,20 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
 
   const submit = (input: ScoreInput) => backend.submitScore(lobby.id, scoreHole.number, targetPlayer.userId, input).then(reload);
 
+  // Locked from the first tap (before any confirm dialog) until the new hole is on screen.
+  const moving = useRef(false);
   const advance = async () => {
+    if (moving.current) return;
+    moving.current = true;
+    try {
+      await confirmAdvance();
+    } finally {
+      moving.current = false;
+    }
+  };
+
+  const confirmAdvance = async () => {
+    const from = lobby.currentHole;
     if (!complete) {
       const missing = players.filter((p) => !scoredNow.includes(p)).map((p) => p.displayName);
       const ok = await confirm(
@@ -160,14 +176,35 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
     } else if (lastHole && !(await confirm('Finish the game?', 'Final results will be shown to everyone.', 'Finish'))) {
       return;
     }
+    await move(() => backend.advanceHole(lobby.id, from));
+  };
+
+  // The buttons stay locked until the new hole has been fetched, and for a moment after, so the second
+  // tap of a double tap can't skip a hole even on a fast connection (the server also ignores a move
+  // from a hole the game has already left).
+  const move = async (action: () => Promise<void>) => {
     setAdvancing(true);
+    const started = Date.now();
     try {
-      await backend.advanceHole(lobby.id);
-      reload();
+      await action();
+      await reload();
+      await new Promise((r) => setTimeout(r, Math.max(0, MOVE_LOCK_MS - (Date.now() - started))));
     } catch (e) {
       toast((e as Error).message, { tone: 'error' });
     } finally {
       setAdvancing(false);
+    }
+  };
+
+  const goBack = async () => {
+    if (moving.current) return;
+    moving.current = true;
+    try {
+      const from = lobby.currentHole;
+      if (!(await confirm(`Back to hole ${from - 1}?`, 'Everyone goes back one hole. Scores stay as they are.', 'Go back'))) return;
+      await move(() => backend.previousHole(lobby.id, from));
+    } finally {
+      moving.current = false;
     }
   };
 
@@ -451,14 +488,20 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
       {/* Host action bar */}
       <View style={[styles.actionBar, { paddingBottom: Math.max(insets.bottom, compact ? space.sm : space.lg) }, compact && { paddingTop: space.sm }]}>
         {isHost ? (
-          <Button
-            label={lastHole ? 'Finish game' : `Next hole → ${lobby.currentHole + 1}`}
-            icon={lastHole ? 'trophy' : 'arrow-forward'}
-            variant={complete ? 'primary' : 'secondary'}
-            onPress={advance}
-            loading={advancing}
-            testID="advance-hole"
-          />
+          <Row gap={space.sm}>
+            {lobby.currentHole > 1 && (
+              <Button label="Back" icon="arrow-back" variant="ghost" onPress={goBack} disabled={advancing} testID="previous-hole" />
+            )}
+            <Button
+              label={lastHole ? 'Finish game' : `Next hole → ${lobby.currentHole + 1}`}
+              icon={lastHole ? 'trophy' : 'arrow-forward'}
+              variant={complete ? 'primary' : 'secondary'}
+              onPress={advance}
+              loading={advancing}
+              style={{ flex: 1 }}
+              testID="advance-hole"
+            />
+          </Row>
         ) : (
           <Row gap={space.sm} style={{ height: 58, justifyContent: 'center' }}>
             <Ionicons name={complete ? 'hourglass-outline' : 'golf-outline'} size={18} color={colors.lime} />

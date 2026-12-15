@@ -160,7 +160,10 @@ export interface Backend {
   clearRoute(lobbyId: string): Promise<void>;
   startGame(lobbyId: string): Promise<void>;
   submitScore(lobbyId: string, holeNumber: number, userId: string, input: ScoreInput): Promise<void>;
-  advanceHole(lobbyId: string): Promise<void>;
+  /** Moves on from `fromHole` (the hole the host's screen shows). Does nothing if the game already moved. */
+  advanceHole(lobbyId: string, fromHole: number): Promise<void>;
+  /** Steps back one hole from `fromHole`, the same way. */
+  previousHole(lobbyId: string, fromHole: number): Promise<void>;
   rematch(lobbyId: string): Promise<string>;
   listHistory(): Promise<HistoryItem[]>;
 

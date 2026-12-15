@@ -76,7 +76,7 @@ await expectErr(B, 'select submit_score($1,1,$2,3,0,false,null)', [lobby, A], 'N
 await as(A, 'select submit_score($1,1,$2,2,0,false,false)', [lobby, A]);
 await as(A, 'select submit_score($1,1,$2,4,0,true,true)', [lobby, B]); // host edits B, mulligan same hole ok
 await expectErr(B, 'select submit_score($1,2,$2,3,0,false,null)', [lobby, B], 'INVALID_STATE');
-for (let i=0;i<4;i++) await as(A, 'select advance_hole($1)', [lobby]);
+for (let i=0;i<4;i++) await as(A, 'select advance_hole($1,$2)', [lobby, i+1]);
 await expectErr(B, 'select submit_score($1,2,$2,3,0,true,null)', [lobby, B], 'INVALID_STATE');
 const st = (await as(B, 'select get_lobby_state($1) s', [lobby]))[0].s;
 console.log('status', st.lobby.status, 'premium', st.lobby.premium, 'players', st.players.map(p=>p.displayName), 'scores', JSON.stringify(st.scores.map(s=>[s.userId.slice(0,1), s.strokes, s.penalties, s.mulligan, s.challengeDone])));
@@ -91,12 +91,29 @@ await as(A, 'select leave_lobby($1)', [re]);
 console.log('rematch host now', (await q('select host_id=$2 as b from lobbies where id=$1',[re,B])).rows[0].b);
 await as(B, 'select leave_lobby($1)', [re]);
 console.log('rematch deleted', (await q('select count(*) from lobbies where id=$1',[re])).rows[0].count === 0);
+// moving between holes: a double tap moves one hole, the host can step back, guests can't do either
+const hl = (await as(A, 'select create_lobby() as id'))[0].id;
+await as(A, 'select update_settings($1,$2)', [hl, {holes:3, difficulty:'hard'}]);
+await as(A, 'select set_route($1,$2,$3)', [hl, JSON.stringify([1,2,3].map(n=>({number:n, par:2, venue:venue(n), challenge:null, leg:null}))), '[]']);
+await as(A, 'select start_game($1)', [hl]);
+const holeOf = async () => (await q('select current_hole, status from lobbies where id=$1', [hl])).rows[0];
+await as(A, 'select advance_hole($1,1)', [hl]);
+await as(A, 'select advance_hole($1,1)', [hl]);
+check((await holeOf()).current_hole === 2, 'a double tap on Next hole moves one hole, not two');
+await as(A, 'select previous_hole($1,2)', [hl]);
+await as(A, 'select previous_hole($1,2)', [hl]);
+check((await holeOf()).current_hole === 1, 'the host can go back one hole (once per tap)');
+await as(A, 'select previous_hole($1,1)', [hl]);
+check((await holeOf()).current_hole === 1, 'there is no hole before hole 1');
+await expectErr(C, 'select previous_hole($1,1)', [hl], 'NOT_HOST');
+for (const from of [1, 2, 3, 3]) await as(A, 'select advance_hole($1,$2)', [hl, from]);
+check((await holeOf()).status === 'finished', 'a repeated tap on Finish game is harmless');
 // mulligan twice in a game
 const l2 = (await as(A, 'select create_lobby() as id'))[0].id;
 await as(A, 'select update_settings($1,$2)', [l2, {holes:3, difficulty:'hard', options:{mulligans:true}}]);
 await expectErr(A, 'select set_route($1,$2,$3)', [l2, JSON.stringify([1,2,3].map(n=>({number:n, par:5, venue:venue(n), challenge:null, leg:null}))), '[]'], 'INVALID_STATE');
 await as(A, 'select set_route($1,$2,$3)', [l2, JSON.stringify([1,2,3].map(n=>({number:n, par:2, venue:venue(n), challenge:null, leg:null}))), '[]']);
-await as(A, 'select start_game($1)', [l2]); await as(A, 'select advance_hole($1)', [l2]);
+await as(A, 'select start_game($1)', [l2]); await as(A, 'select advance_hole($1,1)', [l2]);
 await as(A, 'select submit_score($1,1,$2,5,0,true,null)', [l2, A]);
 await expectErr(A, 'select submit_score($1,2,$2,5,0,true,null)', [l2, A], 'MULLIGAN_USED');
 // profile pictures: own folder only, never an outside URL
@@ -198,7 +215,8 @@ const playing = (await q('select host_id, status, settings from lobbies where id
 check(playing.host_id === B && playing.status === 'playing' && playing.settings.options.challenges === true, 'game in progress continues under B with its settings');
 const waiting = (await q('select host_id, settings from lobbies where id=$1',[l4])).rows[0];
 check(waiting.host_id === B && waiting.settings.holes === 9 && waiting.settings.options.challenges === false, 'waiting lobby goes to B with free settings');
-await as(B, 'select advance_hole($1)', [l3]);
-check(true, 'new host can run the game');
+const l3hole = (await q('select current_hole from lobbies where id=$1', [l3])).rows[0].current_hole;
+await as(B, 'select advance_hole($1,$2)', [l3, l3hole]);
+check((await q('select current_hole from lobbies where id=$1', [l3])).rows[0].current_hole === l3hole + 1, 'new host can run the game');
 console.log(failures ? `${failures} FAILED` : 'all db checks passed');
 process.exit(failures ? 1 : 0);

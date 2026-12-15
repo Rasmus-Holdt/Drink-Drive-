@@ -346,8 +346,12 @@ export class SupabaseBackend implements Backend {
     });
   }
 
-  async advanceHole(lobbyId: string) {
-    await this.rpc('advance_hole', { p_lobby: lobbyId });
+  async advanceHole(lobbyId: string, fromHole: number) {
+    await this.rpc('advance_hole', { p_lobby: lobbyId, p_from: fromHole });
+  }
+
+  async previousHole(lobbyId: string, fromHole: number) {
+    await this.rpc('previous_hole', { p_lobby: lobbyId, p_from: fromHole });
   }
 
   rematch(lobbyId: string) {

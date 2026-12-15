@@ -200,12 +200,19 @@ export class DevBackend implements Backend {
     return id;
   }
 
-  private async tx<T>(fn: (db: DevDb, uid: string) => T | Promise<T>): Promise<T> {
-    const uid = await this.me();
-    const db = await loadDb();
-    const result = await fn(db, uid);
-    await saveDb(db);
-    return result;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** One at a time, like the row locks in the database, so two quick taps can't both read old state. */
+  private tx<T>(fn: (db: DevDb, uid: string) => T | Promise<T>): Promise<T> {
+    const run = this.queue.then(async () => {
+      const uid = await this.me();
+      const db = await loadDb();
+      const result = await fn(db, uid);
+      await saveDb(db);
+      return result;
+    });
+    this.queue = run.catch(() => {});
+    return run;
   }
 
   private requireHost(db: DevDb, lobbyId: string, uid: string): DevLobby {
@@ -574,14 +581,27 @@ export class DevBackend implements Backend {
     });
   }
 
-  async advanceHole(lobbyId: string): Promise<void> {
+  async advanceHole(lobbyId: string, fromHole: number): Promise<void> {
     await this.tx((db, uid) => {
       const l = this.requireHost(db, lobbyId, uid);
+      // Same as advance_hole(): a repeated or outdated tap does nothing.
+      if (l.status === 'finished') return;
       if (l.status !== 'playing') throw new BackendError('INVALID_STATE');
+      if (l.currentHole !== fromHole) return;
       if (l.currentHole >= l.settings.holes) {
         l.status = 'finished';
         l.finishedAt = now();
       } else l.currentHole += 1;
+      this.emit(lobbyId);
+    });
+  }
+
+  async previousHole(lobbyId: string, fromHole: number): Promise<void> {
+    await this.tx((db, uid) => {
+      const l = this.requireHost(db, lobbyId, uid);
+      if (l.status !== 'playing') throw new BackendError('INVALID_STATE');
+      if (l.currentHole !== fromHole || l.currentHole <= 1) return;
+      l.currentHole -= 1;
       this.emit(lobbyId);
     });
   }
