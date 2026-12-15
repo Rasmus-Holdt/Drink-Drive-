@@ -6,6 +6,7 @@ import { AppState, Platform } from 'react-native';
 import { billing } from '../billing';
 import { config } from '../config';
 import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue } from '../types';
+import { lobbyChannelTopic } from './realtime';
 import { BackendError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
 
 const KNOWN_CODES: BackendErrorCode[] = [
@@ -225,7 +226,7 @@ export class SupabaseBackend implements Backend {
   }
 
   subscribeLobby(lobbyId: string, onChange: () => void): () => void {
-    const channel = this.client.channel(`lobby:${lobbyId}`);
+    const channel = this.client.channel(lobbyChannelTopic(lobbyId));
     const filters: [string, string][] = [
       ['lobbies', `id=eq.${lobbyId}`],
       ['lobby_players', `lobby_id=eq.${lobbyId}`],
@@ -240,7 +241,7 @@ export class SupabaseBackend implements Backend {
       if (status === 'SUBSCRIBED') onChange();
     });
     return () => {
-      this.client.removeChannel(channel);
+      void this.client.removeChannel(channel);
     };
   }
 
