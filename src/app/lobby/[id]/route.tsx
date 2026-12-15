@@ -37,6 +37,25 @@ export default function RouteScreen() {
   );
 }
 
+const LOCATION_TIMEOUT_MS = 10000;
+
+/** The promise's value, or null if it takes longer than `ms`. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
 type Busy = null | 'locating' | 'searching' | 'picking' | 'generating' | 'replacing' | 'starting' | 'pars';
 
 function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void }) {
@@ -59,7 +78,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
     const y = holeTops.current[n];
     if (y !== undefined) scroller.current?.scrollTo({ y: Math.max(0, holesTop.current + y - space.lg), animated: true });
   };
-  const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeError, setRouteError] = useState<{ title: string; message: string } | null>(null);
   const [editingStart, setEditingStart] = useState(!start);
   const [picking, setPicking] = useState<string | null>(null);
   const choosingStart = isHost && (editingStart || !start);
@@ -79,14 +98,22 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
     [holes],
   );
 
-  const fail = (e: unknown) => {
-    const msg = e instanceof Error ? e.message : 'Something went wrong.';
-    setRouteError(msg);
-    toast(msg, { tone: 'error' });
+  // Each action says what failed, and the message goes away when the host tries again.
+  const fail = (title: string) => (e: unknown) => {
+    const message = e instanceof Error ? e.message : 'Something went wrong.';
+    setRouteError({ title, message });
+    toast(message, { tone: 'error' });
   };
+  const attempt = () => setRouteError(null);
 
   // ── Start area ──
   const chooseStart = async (area: StartArea) => {
+    attempt();
+    if (
+      holes.length &&
+      !(await confirm('Change the starting point?', 'The current route will be removed. You can generate a new one from here.', 'Change start'))
+    )
+      return;
     try {
       await backend.updateSettings(lobby.id, { ...settings, start: area });
       setAreas(null);
@@ -94,11 +121,12 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
       setEditingStart(false);
       reload();
     } catch (e) {
-      fail(e);
+      fail("Couldn't set the starting point")(e);
     }
   };
 
   const useMyLocation = async () => {
+    attempt();
     setBusy('locating');
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
@@ -106,7 +134,14 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
         toast('Location permission denied — search for a place instead.', { tone: 'error' });
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // A fix can take forever indoors: give up after a while and use the last known position.
+      const pos =
+        (await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), LOCATION_TIMEOUT_MS)) ??
+        (await Location.getLastKnownPositionAsync());
+      if (!pos) {
+        toast("Couldn't find your location. Search for a place instead.", { tone: 'error' });
+        return;
+      }
       const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       rememberPosition(here);
       await chooseStart({ ...here, label: MY_LOCATION_LABEL });
@@ -123,12 +158,13 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   };
 
   const pickSuggestion = async (suggestion: PlaceSuggestion) => {
+    attempt();
     setBusy('picking');
     setPicking(suggestion.placeId);
     try {
       await chooseStart(await suggest.pick(suggestion));
     } catch (e) {
-      fail(e);
+      fail("Couldn't find that place")(e);
     } finally {
       setPicking(null);
       setBusy(null);
@@ -138,11 +174,12 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   // The Search button / Enter stay as a fallback: a full text search instead of suggestions.
   const searchAreas = async () => {
     suggest.reset();
+    attempt();
     setBusy('searching');
     try {
       setAreas(await backend.searchStartArea(query, start ?? undefined));
     } catch (e) {
-      fail(e);
+      fail("Couldn't search for places")(e);
     } finally {
       setBusy(null);
     }
@@ -158,7 +195,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
     if (!start) return;
     if (holes.length && !(await confirm('Generate a new route?', 'The current route will be replaced.', 'Regenerate'))) return;
     setBusy('generating');
-    setRouteError(null);
+    attempt();
     try {
       const walk = WALK_RADIUS_INFO[settings.walkRadius];
       const candidates = await backend.searchVenues({
@@ -177,7 +214,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
       if (plan.longLegs > 0) toast(`${plan.longLegs} leg(s) are longer than your walk preference — few venues nearby.`);
       reload();
     } catch (e) {
-      fail(e);
+      fail("Couldn't build the route")(e);
     } finally {
       setBusy(null);
     }
@@ -186,6 +223,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   const rerollPars = async () => {
     if (!start) return;
     setBusy('pars');
+    attempt();
     try {
       const pars = generatePars(holes.length, settings.difficulty, `${lobby.id}:${Date.now()}`);
       await backend.setRoute(
@@ -195,7 +233,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
       );
       reload();
     } catch (e) {
-      fail(e);
+      fail("Couldn't re-roll the pars")(e);
     } finally {
       setBusy(null);
     }
@@ -204,6 +242,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
   const replaceVenue = async (holeNumber: number, venue: Venue) => {
     if (!start) return;
     setBusy('replacing');
+    attempt();
     try {
       const old = holes[holeNumber - 1].venue;
       const venues = holes.map((h) => (h.number === holeNumber ? venue : h.venue));
@@ -219,7 +258,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
       toast(`Hole ${holeNumber} is now ${venue.name}`, { tone: 'success' });
       reload();
     } catch (e) {
-      fail(e);
+      fail("Couldn't swap the venue")(e);
     } finally {
       setBusy(null);
     }
@@ -227,12 +266,13 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
 
   const teeOff = async () => {
     setBusy('starting');
+    attempt();
     try {
       await backend.startGame(lobby.id);
       // LobbyGate moves everyone (including us) to the game screen.
       reload();
     } catch (e) {
-      fail(e);
+      fail("Couldn't tee off")(e);
       setBusy(null);
     }
   };
@@ -390,7 +430,7 @@ function RoutePlanner({ state, reload }: { state: LobbyState; reload: () => void
         }
       />
 
-      {routeError && <Banner tone="danger" icon="alert-circle" title="Couldn't build the route" body={routeError} style={{ marginTop: space.md }} />}
+      {routeError && <Banner tone="danger" icon="alert-circle" title={routeError.title} body={routeError.message} style={{ marginTop: space.md }} />}
 
       {busy === 'generating' && (
         <Row gap={space.md} style={{ marginTop: space.lg }}>

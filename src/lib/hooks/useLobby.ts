@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
-import { backend, BackendError } from '../backend';
+import { backend, BackendError, onStaleState } from '../backend';
 import type { LobbyState, Player } from '../types';
 
 export interface PresenceEvent {
@@ -135,6 +135,7 @@ export function reloadOpenLobbies() {
 AppState.addEventListener('change', (state) => {
   if (state === 'active') reloadOpenLobbies();
 });
+onStaleState(reloadOpenLobbies);
 
 /** Forgets cached lobbies: on sign-out and account deletion (or one lobby after losing access). */
 export function clearLobbyCache(lobbyId?: string) {

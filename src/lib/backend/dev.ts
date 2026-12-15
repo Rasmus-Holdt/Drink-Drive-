@@ -171,6 +171,10 @@ function sampleVenues(params: VenueSearch): Venue[] {
 // ── Backend ────────────────────────────────────────────────────
 type Listener = () => void;
 
+/** Longest-standing first; ties (same instant) by user id, as in the database. */
+const byJoinOrder = (a: { joinedAt: string; userId: string }, b: { joinedAt: string; userId: string }) =>
+  a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId);
+
 export class DevBackend implements Backend {
   readonly mode = 'dev' as const;
   private channel: BroadcastChannel | null = null;
@@ -348,7 +352,7 @@ export class DevBackend implements Backend {
       for (const l of Object.values(db.lobbies).filter((x) => x.hostId === uid)) {
         const successor = db.players
           .filter((p) => p.lobbyId === l.id && p.userId !== uid)
-          .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0];
+          .sort(byJoinOrder)[0];
         if (!successor) {
           delete db.lobbies[l.id];
           delete db.holes[l.id];
@@ -424,7 +428,7 @@ export class DevBackend implements Backend {
       if (l.hostId === uid) {
         const successor = db.players
           .filter((p) => p.lobbyId === lobbyId)
-          .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0];
+          .sort(byJoinOrder)[0];
         if (!successor) delete db.lobbies[lobbyId];
         else {
           l.hostId = successor.userId;
@@ -455,7 +459,7 @@ export class DevBackend implements Backend {
       lobby: { ...l, premium: this.premium(db, lobbyId) },
       players: db.players
         .filter((p) => p.lobbyId === lobbyId)
-        .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))
+        .sort(byJoinOrder)
         .map((p) => {
           const prof = db.profiles[p.userId];
           return {
@@ -628,9 +632,12 @@ export class DevBackend implements Backend {
         startedAt: null,
         finishedAt: null,
       };
-      for (const p of db.players.filter((x) => x.lobbyId === lobbyId)) {
-        db.players.push({ lobbyId: id, userId: p.userId, joinedAt: now() });
-      }
+      // Keep the old game's order (it decides who hosts next), like rematch() in the database.
+      const base = Date.now();
+      db.players
+        .filter((x) => x.lobbyId === lobbyId)
+        .sort(byJoinOrder)
+        .forEach((p, i) => db.players.push({ lobbyId: id, userId: p.userId, joinedAt: new Date(base + i).toISOString() }));
       l.nextLobbyId = id;
       this.emit(lobbyId);
       return id;

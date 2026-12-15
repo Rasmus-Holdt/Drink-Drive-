@@ -108,6 +108,22 @@ check((await holeOf()).current_hole === 1, 'there is no hole before hole 1');
 await expectErr(C, 'select previous_hole($1,1)', [hl], 'NOT_HOST');
 for (const from of [1, 2, 3, 3]) await as(A, 'select advance_hole($1,$2)', [hl, from]);
 check((await holeOf()).status === 'finished', 'a repeated tap on Finish game is harmless');
+// rematch keeps the players' order (D joined before B here), so the next host isn't random
+const ol = (await as(A, 'select create_lobby() as id'))[0].id;
+const olCode = (await q('select code from lobbies where id=$1', [ol])).rows[0].code;
+await as(D, 'select join_lobby($1)', [olCode]);
+await as(B, 'select join_lobby($1)', [olCode]);
+// PGlite's clock can give two joins the same time; spell the join order out.
+for (const [uid, sec] of [[D, 1], [B, 2]]) await q(`update lobby_players set joined_at = joined_at + make_interval(secs => $3) where lobby_id=$1 and user_id=$2`, [ol, uid, sec]);
+await as(A, 'select update_settings($1,$2)', [ol, {holes:3, difficulty:'hard'}]);
+await as(A, 'select set_route($1,$2,$3)', [ol, JSON.stringify([1,2,3].map(n=>({number:n, par:2, venue:venue(n), challenge:null, leg:null}))), '[]']);
+await as(A, 'select start_game($1)', [ol]);
+for (const from of [1, 2, 3]) await as(A, 'select advance_hole($1,$2)', [ol, from]);
+const orl = (await as(A, 'select rematch($1) id', [ol]))[0].id;
+const order = (await as(A, 'select get_lobby_state($1) s', [orl]))[0].s.players.map((p) => p.userId);
+check(JSON.stringify(order) === JSON.stringify([A, D, B]), 'rematch keeps the order players joined in');
+await as(A, 'select leave_lobby($1)', [orl]);
+check((await q('select host_id from lobbies where id=$1', [orl])).rows[0].host_id === D, 'after a rematch the next host is the next in line');
 // mulligan twice in a game
 const l2 = (await as(A, 'select create_lobby() as id'))[0].id;
 await as(A, 'select update_settings($1,$2)', [l2, {holes:3, difficulty:'hard', options:{mulligans:true}}]);

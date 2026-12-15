@@ -2,19 +2,28 @@ import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } f
 import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 import { Unbounded_600SemiBold, Unbounded_800ExtraBold } from '@expo-google-fonts/unbounded';
 import { useFonts } from 'expo-font';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { ErrorScreen } from '@/components/ErrorScreen';
 import { Offline } from '@/components/Offline';
 import { ToastProvider } from '@/components/Toast';
 import { SessionProvider, useSession } from '@/lib/hooks/session';
 import { colors } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** A crash while rendering shows "Try again" instead of a dead screen. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  return <ErrorScreen {...props} />;
+}
+
+// If the fonts can't be loaded (or take too long), carry on with the system font.
+const FONT_TIMEOUT_MS = 4000;
 
 // Deep links (invites, resumed games) still get the home screen underneath, so back and Home work.
 export const unstable_settings = { anchor: 'index' };
@@ -26,7 +35,7 @@ const theme = {
 
 function Navigator() {
   const { ready, offline } = useSession();
-  const [fontsLoaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     Unbounded_600SemiBold,
     Unbounded_800ExtraBold,
     Inter_400Regular,
@@ -36,6 +45,13 @@ function Navigator() {
     JetBrainsMono_500Medium,
     JetBrainsMono_700Bold,
   });
+
+  const [fontsTimedOut, setFontsTimedOut] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setFontsTimedOut(true), FONT_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const fontsLoaded = loaded || !!fontError || fontsTimedOut;
 
   useEffect(() => {
     if (fontsLoaded && ready) SplashScreen.hideAsync().catch(() => {});
