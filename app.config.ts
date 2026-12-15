@@ -17,7 +17,6 @@ const config: ExpoConfig = {
   backgroundColor: '#07080A',
   ios: {
     bundleIdentifier: 'app.drinkdrive.game',
-    config: iosMapsKey ? { googleMapsApiKey: iosMapsKey } : undefined,
     infoPlist: {
       NSLocationWhenInUseUsageDescription:
         'Drink & Drive? uses your location to find venues near your starting point and plan a walking route.',
@@ -31,7 +30,6 @@ const config: ExpoConfig = {
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
-    config: androidMapsKey ? { googleMaps: { apiKey: androidMapsKey } } : undefined,
     permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
     predictiveBackGestureEnabled: false,
   },
@@ -41,6 +39,10 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    // The maps plugin wires the keys in (Podfile gets react-native-maps/Google, the iOS key goes to
+    // AppDelegate, the Android key to AndroidManifest). Not ios.config.googleMapsApiKey: that adds a
+    // 'react-native-google-maps' pod that react-native-maps 1.29 no longer ships.
+    ['react-native-maps', { iosGoogleMapsApiKey: iosMapsKey, androidGoogleMapsApiKey: androidMapsKey }],
     'expo-font',
     [
       'expo-splash-screen',
