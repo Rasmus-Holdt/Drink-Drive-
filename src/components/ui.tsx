@@ -189,12 +189,14 @@ export function IconButton({
   label,
   tone = 'default',
   size = 44,
+  disabled,
 }: {
   icon: IconName;
   onPress: () => void;
   label: string;
   tone?: 'default' | 'lime' | 'danger';
   size?: number;
+  disabled?: boolean;
 }) {
   const fg = tone === 'lime' ? colors.onLime : tone === 'danger' ? colors.danger : colors.text;
   const bg = tone === 'lime' ? colors.lime : tone === 'danger' ? colors.dangerTint : colors.surface2;
@@ -202,6 +204,8 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       hitSlop={8}
       onPress={() => {
         haptic();
@@ -209,7 +213,7 @@ export function IconButton({
       }}
       style={({ pressed }) => [
         styles.iconButton,
-        { width: size, height: size, backgroundColor: bg, opacity: pressed ? 0.7 : 1 },
+        { width: size, height: size, backgroundColor: bg, opacity: disabled ? 0.35 : pressed ? 0.7 : 1 },
       ]}
     >
       <Ionicons name={icon} size={size * 0.45} color={fg} />

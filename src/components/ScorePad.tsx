@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { challengeStakes } from '@/lib/game/challenges';
@@ -9,12 +9,22 @@ import { colors, fonts, radius, space } from '@/lib/theme';
 import type { GameSettings, Hole, Score, ScoreInput } from '@/lib/types';
 import { haptic, IconButton, Row, T } from './ui';
 
+type Draft = Pick<ScoreInput, 'penalties' | 'mulligan' | 'challengeDone'> & { strokes: number | null };
+
+const draftOf = (s: Score | undefined): Draft => ({
+  strokes: s?.strokes ?? null,
+  penalties: s?.penalties ?? 0,
+  mulligan: s?.mulligan ?? false,
+  challengeDone: s?.challengeDone ?? null,
+});
+
 /**
- * Render with a `key` that changes with hole, player and the saved score's updatedAt so the pad
- * resets whenever the score changes elsewhere (e.g. the host edits it).
+ * Render with a `key` of hole + player only. Saved changes from elsewhere (e.g. the host edits the
+ * score) are copied in whenever nothing is being saved here, so the pad keeps its layout.
  *
  * One-tap scoring: tapping a number saves immediately. Premium extras (challenge, hazards,
- * mulligan) re-save the same hole when changed.
+ * mulligan) re-save the same hole when changed. Saves are queued and the newest wins, so quick
+ * taps can't overtake each other; a failed save rolls back to the last saved value.
  */
 export function ScorePad({
   hole,
@@ -31,34 +41,53 @@ export function ScorePad({
   onSubmit: (input: ScoreInput) => Promise<void>;
   playerLabel: string;
 }) {
-  const [strokes, setStrokes] = useState<number | null>(existing?.strokes ?? null);
-  const [penalties, setPenalties] = useState(existing?.penalties ?? 0);
-  const [mulligan, setMulligan] = useState(existing?.mulligan ?? false);
-  const [challengeDone, setChallengeDone] = useState<boolean | null>(existing?.challengeDone ?? null);
+  const [draft, setDraft] = useState<Draft>(() => draftOf(existing));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMore, setShowMore] = useState(false);
+  const { strokes, penalties, mulligan, challengeDone } = draft;
 
-  const save = async (next: Partial<ScoreInput>) => {
-    const input: ScoreInput = {
-      strokes: next.strokes ?? strokes ?? 0,
-      penalties: next.penalties ?? penalties,
-      mulligan: next.mulligan ?? mulligan,
-      challengeDone: next.challengeDone !== undefined ? next.challengeDone : challengeDone,
-    };
-    if (!input.strokes) return;
-    setSaving(true);
+  // Take in saved changes from elsewhere, but never while our own save is on its way.
+  const [syncedAt, setSyncedAt] = useState(existing?.updatedAt);
+  if (!saving && existing?.updatedAt !== syncedAt) {
+    setSyncedAt(existing?.updatedAt);
+    setDraft(draftOf(existing));
+  }
+
+  const latestSaved = useRef(existing);
+  useEffect(() => {
+    latestSaved.current = existing;
+  }, [existing]);
+  const pending = useRef<ScoreInput | null>(null);
+  const running = useRef(false);
+
+  const save = async (next: Partial<Draft>) => {
+    const merged = { ...draft, ...next };
+    setDraft(merged);
+    if (!merged.strokes) return;
+    pending.current = { ...merged, strokes: merged.strokes };
     setError(null);
+    if (running.current) return;
+    running.current = true;
+    setSaving(true);
     try {
-      await onSubmit(input);
+      while (pending.current) {
+        const input = pending.current;
+        pending.current = null;
+        await onSubmit(input);
+      }
       haptic('success');
     } catch (e) {
+      pending.current = null;
+      setDraft(draftOf(latestSaved.current));
       setError((e as Error).message);
       haptic('warning');
     } finally {
+      running.current = false;
       setSaving(false);
     }
   };
+  const needsSips = strokes === null;
 
   const cap = settings.options.scoreCap ? DIFFICULTY_INFO[settings.difficulty].cap(hole.par) : null;
   const baseMax = Math.min(cap ?? hole.par + 4, 12);
@@ -119,8 +148,7 @@ export function ScorePad({
               accessibilityState={{ selected }}
               onPress={() => {
                 haptic();
-                setStrokes(n);
-                save({ strokes: n });
+                void save({ strokes: n });
               }}
               style={[styles.num, n === hole.par && styles.numPar, selected && styles.numSelected]}
               testID={`score-${n}`}
@@ -139,6 +167,12 @@ export function ScorePad({
         )}
       </View>
 
+      {needsSips && ((o.challenges && hole.challenge) || o.hazards || o.mulligans) && (
+        <T variant="small" color={colors.textFaint} style={{ marginTop: space.md }}>
+          Pick sips to save challenge, hazards and mulligan.
+        </T>
+      )}
+
       {o.challenges && hole.challenge && (
         <View style={styles.extra}>
           <View style={{ flex: 1 }}>
@@ -150,10 +184,9 @@ export function ScorePad({
               label="Done"
               icon="checkmark"
               active={challengeDone === true}
+              disabled={needsSips}
               onPress={() => {
-                const v = challengeDone === true ? null : true;
-                setChallengeDone(v);
-                save({ challengeDone: v });
+                void save({ challengeDone: challengeDone === true ? null : true });
               }}
             />
             <Toggle
@@ -161,10 +194,9 @@ export function ScorePad({
               icon="close"
               danger
               active={challengeDone === false}
+              disabled={needsSips}
               onPress={() => {
-                const v = challengeDone === false ? null : false;
-                setChallengeDone(v);
-                save({ challengeDone: v });
+                void save({ challengeDone: challengeDone === false ? null : false });
               }}
             />
           </Row>
@@ -182,10 +214,9 @@ export function ScorePad({
               icon="remove"
               label="Remove hazard"
               size={36}
+              disabled={needsSips}
               onPress={() => {
-                const v = Math.max(0, penalties - 1);
-                setPenalties(v);
-                save({ penalties: v });
+                void save({ penalties: Math.max(0, penalties - 1) });
               }}
             />
             <T style={{ fontFamily: fonts.mono, fontSize: 20, color: penalties ? colors.amber : colors.text, minWidth: 20, textAlign: 'center' }}>
@@ -195,10 +226,9 @@ export function ScorePad({
               icon="add"
               label="Add hazard"
               size={36}
+              disabled={needsSips}
               onPress={() => {
-                const v = Math.min(10, penalties + 1);
-                setPenalties(v);
-                save({ penalties: v });
+                void save({ penalties: Math.min(10, penalties + 1) });
               }}
             />
           </Row>
@@ -215,11 +245,9 @@ export function ScorePad({
             label={mulligan ? 'Used here' : 'Use'}
             icon="refresh"
             active={mulligan}
-            disabled={!mulligan && !mulliganAvailable}
+            disabled={needsSips || (!mulligan && !mulliganAvailable)}
             onPress={() => {
-              const v = !mulligan;
-              setMulligan(v);
-              save({ mulligan: v });
+              void save({ mulligan: !mulligan });
             }}
           />
         </View>

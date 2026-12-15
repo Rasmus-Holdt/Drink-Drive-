@@ -304,7 +304,7 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
               )}
               {targetPlayer && (
                 <ScorePad
-                  key={`${scoreHole.number}:${targetPlayer.userId}:${existing?.updatedAt ?? 'new'}`}
+                  key={`${scoreHole.number}:${targetPlayer.userId}`}
                   hole={scoreHole}
                   settings={settings}
                   existing={existing}
