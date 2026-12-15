@@ -40,6 +40,10 @@ export type BackendErrorCode =
   | 'RATE_LIMITED'
   | 'IMAGE_TOO_LARGE'
   | 'PURCHASE_CANCELLED'
+  | 'INVALID_OTP'
+  | 'NO_ACCOUNT'
+  | 'EMAIL_IN_USE'
+  | 'INVALID_EMAIL'
   | 'NETWORK'
   | 'UNKNOWN';
 
@@ -84,6 +88,14 @@ export function friendlyMessage(code: BackendErrorCode): string {
       return 'In-app purchases are not configured for this build yet.';
     case 'PURCHASE_CANCELLED':
       return 'Purchase cancelled.';
+    case 'INVALID_OTP':
+      return 'That code is wrong or has expired. Check the latest email or send a new code.';
+    case 'NO_ACCOUNT':
+      return 'No account uses that email. Play as a guest and add your email in your profile.';
+    case 'EMAIL_IN_USE':
+      return 'That email already belongs to an account. Sign in with it instead.';
+    case 'INVALID_EMAIL':
+      return "That doesn't look like a valid email address.";
     case 'INVALID_PROMO':
       return "That code isn't valid.";
     case 'MAPS_UNAVAILABLE':
@@ -123,7 +135,14 @@ export interface Backend {
   /** Sets the profile picture from a square JPEG (base64, no data: prefix). */
   setAvatar(jpegBase64: string): Promise<Profile>;
   removeAvatar(): Promise<Profile>;
+  /** Guest → permanent account, step 1: emails a confirmation code to the new address. */
   linkEmail(email: string): Promise<void>;
+  /** Step 2: confirms the address with the emailed code. Keeps the same user id and history. */
+  confirmLinkEmail(email: string, code: string): Promise<Profile>;
+  /** Sign in to an existing account, step 1: emails a one-time code. Never creates an account. */
+  sendLoginCode(email: string): Promise<void>;
+  /** Step 2: signs in with the code. Replaces the current session (a guest session is left behind). */
+  verifyLoginCode(email: string, code: string): Promise<Profile>;
   signOut(): Promise<void>;
   onAuthChange(cb: () => void): () => void;
 

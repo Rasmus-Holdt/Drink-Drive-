@@ -3,6 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { EmailCodeForm } from '@/components/EmailCodeForm';
 import { Field } from '@/components/Field';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
@@ -22,10 +23,8 @@ export default function ProfileScreen() {
   const { profile, setProfile } = useSession();
   const toast = useToast();
   const [name, setName] = useState(profile?.displayName ?? '');
-  const [email, setEmail] = useState('');
   const [history, setHistory] = useState<HistoryItem[] | null>(null);
   const [saving, setSaving] = useState(false);
-  const [linking, setLinking] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
 
   useFocusEffect(
@@ -40,7 +39,15 @@ export default function ProfileScreen() {
   if (!profile) {
     return (
       <Screen title="Profile">
-        <Button label="Create a profile" onPress={() => router.replace({ pathname: '/welcome', params: { next: 'profile' } })} />
+        <View style={{ gap: space.sm, marginTop: space.md }}>
+          <Button label="Create a profile" onPress={() => router.replace({ pathname: '/welcome', params: { next: 'profile' } })} />
+          <Button
+            label="Sign in with email"
+            icon="mail-outline"
+            variant="secondary"
+            onPress={() => router.replace({ pathname: '/sign-in', params: { next: 'profile' } })}
+          />
+        </View>
       </Screen>
     );
   }
@@ -84,17 +91,9 @@ export default function ProfileScreen() {
     }
   };
 
-  const link = async () => {
-    setLinking(true);
-    try {
-      await backend.linkEmail(email.trim());
-      toast('Check your inbox to confirm your email', { tone: 'success', icon: 'mail' });
-      setEmail('');
-    } catch (e) {
-      toast((e as Error).message, { tone: 'error' });
-    } finally {
-      setLinking(false);
-    }
+  const linked = (p: typeof profile) => {
+    setProfile(p);
+    toast('Email confirmed — your account is saved', { tone: 'success', icon: 'checkmark-circle' });
   };
 
   const signOut = async () => {
@@ -210,15 +209,32 @@ export default function ProfileScreen() {
 
       <SectionLabel>Account</SectionLabel>
       {config.devMode ? (
-        <Banner tone="amber" icon="flask-outline" title="Dev mode" body="Your profile and games are stored on this device. Connect Supabase for real accounts." />
-      ) : profile.isAnonymous ? (
+        <Banner
+          tone="amber"
+          icon="flask-outline"
+          title="Dev mode"
+          body="Your profile and games are stored on this device. Email sign-in is simulated: no email is sent and the code is always 123456."
+          style={{ marginBottom: space.md }}
+        />
+      ) : null}
+      {profile.isAnonymous ? (
         <Card>
           <T variant="bodyStrong">Keep your history</T>
           <T variant="small" style={{ marginBottom: space.md }}>
-            Add an email to turn this guest account into a permanent one and sign in on other devices.
+            Add an email to turn this guest account into a permanent one. We email you a code to confirm it; after that you can sign in on other devices.
           </T>
-          <Field placeholder="you@example.com" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-          <Button label="Add email" size="md" onPress={link} loading={linking} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} style={{ marginTop: space.md }} />
+          <EmailCodeForm
+            sendLabel="Send code"
+            confirmLabel="Confirm email"
+            sendCode={(e) => backend.linkEmail(e)}
+            verifyCode={(e, code) => backend.confirmLinkEmail(e, code)}
+            onVerified={linked}
+          />
+          <Pressable onPress={() => router.push({ pathname: '/sign-in', params: { next: 'profile' } })} accessibilityRole="button" hitSlop={8} style={{ marginTop: space.lg }}>
+            <T variant="small" color={colors.textMuted}>
+              Already have an account? <T variant="small" color={colors.lime}>Sign in</T>
+            </T>
+          </Pressable>
         </Card>
       ) : (
         <Card>

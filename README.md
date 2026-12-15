@@ -17,7 +17,7 @@ In the game, a birdie or better (net, so challenges and mulligans count) sets of
 | Layer | Choice |
 | --- | --- |
 | App | Expo SDK 58 · React Native 0.88 · Expo Router · TypeScript (strict) · React Compiler |
-| Backend | Supabase: Auth (anonymous → email), Postgres + RLS, Realtime, Edge Functions |
+| Backend | Supabase: Auth (anonymous guests → email with one-time codes), Postgres + RLS, Realtime, Edge Functions |
 | Maps | Google Places API (New) + Routes API (walking), proxied through Edge Functions · `react-native-maps` on device · Maps JavaScript API on web |
 
 ## Architecture
@@ -27,6 +27,7 @@ src/
   app/                      Expo Router screens
     index.tsx               Home (branding, create/join, premium, resume game)
     welcome.tsx             Name + colour (creates a guest account)
+    sign-in.tsx             Sign in to an existing account with an emailed one-time code
     join.tsx                Code entry with validation
     lobby/[id]/index.tsx    Lobby room: code, live players, kick, setup summary
     lobby/[id]/settings.tsx Host-only settings (holes, difficulty, route prefs, rules)
@@ -93,10 +94,12 @@ If `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` are missing, the
 - Venues are **generated samples**, labelled `SAMPLE`. Walking times are straight-line **estimates**, labelled `≈`. Neither is ever presented as Google data.
 - Hosts get an "Add test player" button. Premium can be simulated, and the promo code `DEVPREMIUM` works.
 - Profile pictures are stored on the device as data URIs.
+- Email sign-in is simulated: no email is sent and the one-time code is always `123456`.
 
 ### Production setup
 
-1. Create a Supabase project. Enable **Anonymous sign-ins** (Auth → Providers) and email confirmations.
+1. Create a Supabase project. Enable **Anonymous sign-ins** and the **Email** provider (Auth → Providers), with email confirmations on.
+   Email sign-in uses one-time **codes**, not links, so the two email templates below must show `{{ .Token }}` (see [Email sign-in](#email-sign-in)).
 2. Apply the schema: `supabase link --project-ref <ref> && supabase db push`.
 3. In Google Cloud, enable **Places API (New)** and **Routes API**, and create a server key restricted to those APIs.
    The migrations also create the public `avatars` Storage bucket and its policies.
@@ -126,6 +129,31 @@ Prices are Google's list prices; each SKU below has a free monthly allowance.
 
 - **Start-point suggestions:** a typical search is 3–6 suggestion requests plus one location lookup. With a session token, Google bills the first 12 requests of a session as *Autocomplete Requests* ($2.83 per 1,000, 10,000 free a month) and the lookup as *Place Details Essentials* ($5 per 1,000, 10,000 free a month). That is about $0.015 (≈ 0.10 kr) per start point after the free allowance, and roughly the first 2,000 start-point searches a month are free. A search where the user types but picks nothing costs only its suggestion requests. The Search button (Text Search Pro, $32 per 1,000, 5,000 free) costs about twice as much per search.
 - **Web map:** each time a map is shown on web counts as one Dynamic Maps load. 10,000 loads a month are free, then about $7 per 1,000. If the key is missing, wrong or used from a domain that isn't allowed, web falls back to the route schematic.
+
+### Email sign-in
+
+Players start as anonymous guests. There are no passwords — email always works with a one-time code:
+
+| Flow | App call | Supabase sends template |
+|---|---|---|
+| Guest adds an email (account upgrade, same user id and history) | `updateUser({ email })` → `verifyOtp({ type: 'email_change' })` | **Change Email Address** |
+| Sign in on a new device | `signInWithOtp({ shouldCreateUser: false })` → `verifyOtp({ type: 'email' })` | **Magic Link** |
+
+In **Auth → Email Templates**, replace the link in both templates with the code, e.g.:
+
+```html
+<h2>Your Drink & Drive? code</h2>
+<p>Enter this code in the app:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:4px">{{ .Token }}</p>
+<p>It expires in 1 hour. If you didn't ask for it, ignore this email.</p>
+```
+
+Also check:
+
+- **Auth → Providers → Email**: *Email OTP Expiration* (default 3600 s) and *Email OTP Length* (the app accepts 6–10 digits).
+- **Auth → SMTP**: set a custom SMTP server. The built-in sender only allows a few emails per hour, and only to team members.
+- *Secure email change* only matters for accounts that already have an email; guests have none, so they get a single code.
+- New accounts are never created by email sign-in (`shouldCreateUser: false`). An unknown email gets "No account uses that email".
 
 ## Tests
 

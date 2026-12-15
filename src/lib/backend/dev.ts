@@ -36,6 +36,8 @@ const DB_KEY = 'dd-dev-db-v1';
 const SESSION_KEY = 'dd-dev-session-v1';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const DEV_PROMO_CODE = 'DEVPREMIUM';
+/** Dev mode sends no email: this is the one-time code for every sign-in / confirmation. */
+export const DEV_EMAIL_CODE = '123456';
 
 interface DevProfile {
   id: string;
@@ -44,6 +46,8 @@ interface DevProfile {
   /** Data URI of the profile picture (dev mode keeps it on the device). */
   avatarUrl?: string | null;
   isPremium: boolean;
+  /** Set once a guest confirms an email (dev-mode simulation of Supabase Auth). */
+  email?: string | null;
 }
 
 interface DevLobby {
@@ -236,7 +240,7 @@ export class DevBackend implements Backend {
     const db = await loadDb();
     const p = db.profiles[id];
     if (!p) return null;
-    return { ...p, avatarUrl: p.avatarUrl ?? null, email: null, isAnonymous: true };
+    return { ...p, avatarUrl: p.avatarUrl ?? null, email: p.email ?? null, isAnonymous: !p.email };
   }
 
   async signIn(displayName: string, avatarColor: string): Promise<Profile> {
@@ -277,8 +281,49 @@ export class DevBackend implements Backend {
     return (await this.getProfile())!;
   }
 
-  async linkEmail(): Promise<void> {
-    throw new BackendError('UNKNOWN', 'Email accounts need the Supabase backend (not available in dev mode).');
+  // Email sign-in is simulated on this device: no email is sent and the code is DEV_EMAIL_CODE.
+  private static normalizeEmail(email: string) {
+    const e = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(e)) throw new BackendError('INVALID_EMAIL');
+    return e;
+  }
+
+  private static checkCode(code: string) {
+    if (code.trim() !== DEV_EMAIL_CODE) throw new BackendError('INVALID_OTP');
+  }
+
+  async linkEmail(email: string): Promise<void> {
+    const e = DevBackend.normalizeEmail(email);
+    const db = await loadDb();
+    const uid = await getSessionUser();
+    if (Object.values(db.profiles).some((p) => p.email === e && p.id !== uid)) throw new BackendError('EMAIL_IN_USE');
+  }
+
+  async confirmLinkEmail(email: string, code: string): Promise<Profile> {
+    const e = DevBackend.normalizeEmail(email);
+    DevBackend.checkCode(code);
+    await this.tx((db, uid) => {
+      if (Object.values(db.profiles).some((p) => p.email === e && p.id !== uid)) throw new BackendError('EMAIL_IN_USE');
+      db.profiles[uid].email = e;
+    });
+    return (await this.getProfile())!;
+  }
+
+  async sendLoginCode(email: string): Promise<void> {
+    const e = DevBackend.normalizeEmail(email);
+    const db = await loadDb();
+    if (!Object.values(db.profiles).some((p) => p.email === e)) throw new BackendError('NO_ACCOUNT');
+  }
+
+  async verifyLoginCode(email: string, code: string): Promise<Profile> {
+    const e = DevBackend.normalizeEmail(email);
+    DevBackend.checkCode(code);
+    const db = await loadDb();
+    const p = Object.values(db.profiles).find((x) => x.email === e);
+    if (!p) throw new BackendError('NO_ACCOUNT');
+    await setSessionUser(p.id);
+    this.authListeners.forEach((l) => l());
+    return (await this.getProfile())!;
   }
 
   async signOut(): Promise<void> {
