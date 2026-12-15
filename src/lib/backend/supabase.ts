@@ -20,7 +20,7 @@ import type {
 } from '../types';
 import { suggestionLabel } from '../places';
 import { lobbyChannelTopic } from './realtime';
-import { BackendError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
+import { BackendError, lobbyFullError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
 
 const KNOWN_CODES: BackendErrorCode[] = [
   'LOBBY_NOT_FOUND',
@@ -52,6 +52,7 @@ function base64ToBytes(b64: string): Uint8Array {
 function toBackendError(e: unknown): BackendError {
   if (e instanceof BackendError) return e;
   const msg = (e as { message?: string })?.message ?? '';
+  if (msg.includes('LOBBY_FULL')) return lobbyFullError((e as { hint?: string }).hint !== 'FREE_LIMIT');
   if (msg.includes('MULLIGAN_USED')) return new BackendError('INVALID_STATE', 'Mulligan already used this game.');
   const code = KNOWN_CODES.find((c) => msg.includes(c));
   if (code) return new BackendError(code);

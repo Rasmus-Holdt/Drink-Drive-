@@ -3,7 +3,14 @@ import type { Difficulty, GameSettings, WalkRadius, VenueMix } from '../types';
 export const FREE_MAX_HOLES = 9;
 export const PREMIUM_MAX_HOLES = 18;
 export const MIN_HOLES = 3;
-export const MAX_PLAYERS = 16;
+export const FREE_MAX_PLAYERS = 4;
+export const PREMIUM_MAX_PLAYERS = 16;
+
+/**
+ * How many players a lobby takes: more when the host has Premium. Checked when someone joins (see
+ * `lobby_max_players()` in the database), so players already in a lobby stay if Premium lapses.
+ */
+export const maxPlayers = (premium: boolean) => (premium ? PREMIUM_MAX_PLAYERS : FREE_MAX_PLAYERS);
 
 export const DEFAULT_SETTINGS: GameSettings = {
   holes: 6,

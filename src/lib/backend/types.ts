@@ -11,6 +11,7 @@ import type {
   Venue,
   VenueMix,
 } from '../types';
+import { FREE_MAX_PLAYERS, PREMIUM_MAX_PLAYERS } from '../game/rules';
 
 export type BackendMode = 'supabase' | 'dev';
 
@@ -56,7 +57,7 @@ export function friendlyMessage(code: BackendErrorCode): string {
     case 'LOBBY_NOT_FOUND':
       return "No lobby with that code. Double-check it with your host.";
     case 'LOBBY_FULL':
-      return 'That lobby is full (16 players max).';
+      return `That lobby is full (${PREMIUM_MAX_PLAYERS} players max).`;
     case 'BANNED':
       return 'The host removed you from this lobby, so you can’t rejoin it.';
     case 'RATE_LIMITED':
@@ -92,6 +93,16 @@ export function friendlyMessage(code: BackendErrorCode): string {
     default:
       return 'Something went wrong. Try again.';
   }
+}
+
+/** A full lobby. A free lobby says the host could make room with Premium. */
+export function lobbyFullError(premium: boolean): BackendError {
+  return new BackendError(
+    'LOBBY_FULL',
+    premium
+      ? undefined
+      : `That lobby is full. Free lobbies have room for ${FREE_MAX_PLAYERS} players. With Premium, the host can have up to ${PREMIUM_MAX_PLAYERS}.`,
+  );
 }
 
 export interface HoleInput {

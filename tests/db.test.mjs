@@ -113,5 +113,27 @@ check(JSON.stringify(hits) === '[true,true,false]', `rate limit allows 2 then bl
 check((await as(B, `select consume_rate_limit('places', 2, 60) ok`))[0].ok === true, 'rate limits are per user');
 check(Number((await as(A, 'select count(*) c from rate_limits'))[0].c) === 0, 'rate-limit counters are invisible to clients');
 await expectErr(A, `insert into rate_limits (user_id, bucket, window_start) values ($1, 'places', now())`, [A], 'permission denied');
+// lobby size: free hosts get 4 players, Premium hosts 16; a lapse keeps who's in but lets nobody new in
+const crew = Array.from({ length: 18 }, (_, i) => `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`);
+for (const id of crew) await q(`insert into auth.users values ($1, $2)`, [id, { display_name: 'P' + id.slice(-2) }]);
+const [boss, ...guests] = crew;
+const big = (await as(boss, 'select create_lobby() as id'))[0].id;
+const bigCode = (await q('select code from lobbies where id=$1', [big])).rows[0].code;
+const members = async () => Number((await q('select count(*) c from lobby_players where lobby_id=$1', [big])).rows[0].c);
+const tryJoin = async (uid) => { try { return (await as(uid, 'select join_lobby($1) id', [bigCode]))[0].id; } catch (e) { return e; } };
+const isFull = (r, hint) => r instanceof Error && r.message.includes('LOBBY_FULL') && r.hint === hint;
+for (const g of guests.slice(0, 3)) await tryJoin(g);
+check(await members() === 4, 'free host: 4 players fit');
+check(isFull(await tryJoin(guests[3]), 'FREE_LIMIT'), 'free host: player 5 is turned away (LOBBY_FULL, FREE_LIMIT)');
+await q('update profiles set is_premium = true where id=$1', [boss]);
+for (const g of guests.slice(3, 15)) await tryJoin(g);
+check(await members() === 16, 'Premium host: the lobby reaches 16 players');
+check(isFull(await tryJoin(guests[15]), 'PREMIUM_LIMIT'), 'Premium host: player 17 is turned away');
+await q('update profiles set is_premium = false where id=$1', [boss]);
+check(await members() === 16, 'Premium lapses: everyone already in the lobby stays');
+check(await tryJoin(guests[14]) === big, 'Premium lapses: a player already in can still rejoin');
+check(isFull(await tryJoin(guests[16]), 'FREE_LIMIT'), 'Premium lapses: nobody new gets in');
+for (const g of guests.slice(2, 15)) await as(boss, 'select kick_player($1,$2)', [big, g]);
+check(await tryJoin(guests[16]) === big && isFull(await tryJoin(guests[15]), 'FREE_LIMIT'), 'back under the free cap: one seat opens, then full again');
 console.log(failures ? `${failures} FAILED` : 'all db checks passed');
 process.exit(failures ? 1 : 0);

@@ -51,7 +51,7 @@ tests/                      Logic tests + full SQL/RLS test in PGlite
 
 - **Every state change goes through a server RPC** (`create_lobby`, `join_lobby`, `kick_player`, `update_settings`, `set_route`, `start_game`, `submit_score`, `advance_hole`, `rematch`, …). Each one checks who is calling and whether the game is in the right phase. Tables are readable only by lobby members (RLS), and clients have no direct insert or update policies.
 - **Realtime is used as a signal.** Clients subscribe to `postgres_changes` for their lobby and refetch one consistent snapshot (`get_lobby_state`). A coalescing loader keeps at most one request in flight, and a 15-second heartbeat covers dropped mobile connections.
-- **Premium follows the host.** A lobby is Premium while its host is Premium, and every player gets the features. `profiles.is_premium` cannot be written by clients (column-level grants). The server strips Premium-only settings from non-Premium hosts, using the same rules as `sanitizeSettings()` on the client.
+- **Premium follows the host.** A lobby is Premium while its host is Premium, and every player gets the features. A free lobby takes up to 4 players and a Premium lobby up to 16 (`FREE_MAX_PLAYERS` / `PREMIUM_MAX_PLAYERS` in `rules.ts`, enforced by `join_lobby`). The cap is checked when someone joins, so if the host's Premium lapses everyone already in the lobby stays, but nobody new can join until it drops below 4. `profiles.is_premium` cannot be written by clients (column-level grants). The server strips Premium-only settings from non-Premium hosts, using the same rules as `sanitizeSettings()` on the client.
 - **Profile pictures** are cropped to a 320 px square JPEG on the phone and uploaded to the public `avatars` Storage bucket, in a folder named after the user id. Storage policies only let users write to their own folder, and `profiles.avatar_path` must point inside it, so nobody can set someone else's picture or an outside URL.
 - **Store billing via RevenueCat.** The app buys through `react-native-purchases` with the Supabase user id as the RevenueCat App User ID. It never sets Premium itself: after a purchase or restore it calls `sync-premium`, which reads the entitlement from RevenueCat with the secret key and updates `profiles.is_premium`. The `revenuecat-webhook` function does the same for renewals, cancellations, refunds and transfers. Promo-code Premium is never removed by the store sync.
 - **Rate limiting.** `places`, `walking-route`, `redeem-premium` and `sync-premium` count calls per user in Postgres (`consume_rate_limit`) and return `429 RATE_LIMITED` above the limit. `places` allows 60 calls per 10 minutes for venue and text search, and a separate 200 per 10 minutes for typing suggestions, so suggestions never use up the limit for planning a route.
@@ -75,6 +75,7 @@ tests/                      Logic tests + full SQL/RLS test in PGlite
 - In final results, a hole a player never scored counts as that hole's maximum (the cap, or double par with the cap off), or as the worst score anyone actually took there if that is higher. Skipping holes can't win.
 - The profile's game history ranks games with exactly the same rules as the results screen.
 - A player the host removes is banned from that lobby and can't rejoin with the code.
+- A lobby takes 4 players, or 16 when the host has Premium.
 - Players score themselves. The host can score for anyone and controls when the group moves to the next hole.
 
 ## Running it
@@ -147,6 +148,7 @@ npm test             # logic tests + database tests
 - bans after a kick, the new par ranges per difficulty
 - profile-picture paths and Storage folder policies
 - per-user rate limits
+- lobby size: 4 players for a free host, 16 with Premium, and what happens when Premium lapses
 
 ## Known gaps / next steps
 

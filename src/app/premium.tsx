@@ -11,13 +11,15 @@ import { backend } from '@/lib/backend';
 import { config } from '@/lib/config';
 import { DEV_PROMO_CODE } from '@/lib/backend/dev';
 import { billing } from '@/lib/billing';
+import { FREE_MAX_PLAYERS, PREMIUM_MAX_PLAYERS } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { colors, fonts, radius, space } from '@/lib/theme';
 
 const FEATURES: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; free: boolean }[] = [
-  { icon: 'people', title: 'Lobbies & multiplayer', body: 'Create, invite, live leaderboard', free: true },
+  { icon: 'people', title: 'Lobbies & multiplayer', body: `Up to ${FREE_MAX_PLAYERS} players, live leaderboard`, free: true },
   { icon: 'map', title: 'Real venues & walking routes', body: 'Google Places + Routes', free: true },
   { icon: 'golf', title: 'Up to 9 holes', body: 'Full par system, all difficulties', free: true },
+  { icon: 'person-add', title: `Up to ${PREMIUM_MAX_PLAYERS} players`, body: 'Room for the whole crew in your lobby', free: false },
   { icon: 'flash', title: 'Challenge cards', body: 'A social challenge on every hole', free: false },
   { icon: 'refresh', title: 'Mulligans & hazards', body: 'Special rules for a spicier round', free: false },
   { icon: 'albums', title: '18-hole courses', body: 'For the full tour', free: false },

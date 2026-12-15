@@ -11,7 +11,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
-import { DEFAULT_SETTINGS, DIFFICULTY_INFO, MAX_PLAYERS, sanitizeSettings } from '../game/rules';
+import { DEFAULT_SETTINGS, DIFFICULTY_INFO, maxPlayers, sanitizeSettings } from '../game/rules';
 import { estimateLeg, haversine } from '../game/route';
 import { hashString, mulberry32 } from '../game/random';
 import type {
@@ -30,7 +30,7 @@ import type {
   Venue,
 } from '../types';
 import { computeStandings } from '../game/scoring';
-import { BackendError, type Backend, type HoleInput, type VenueSearch } from './types';
+import { BackendError, lobbyFullError, type Backend, type HoleInput, type VenueSearch } from './types';
 
 const DB_KEY = 'dd-dev-db-v1';
 const SESSION_KEY = 'dd-dev-session-v1';
@@ -324,7 +324,8 @@ export class DevBackend implements Backend {
       if (db.bans?.some((b) => b.lobbyId === l.id && b.userId === uid)) throw new BackendError('BANNED');
       if (l.status === 'finished') throw new BackendError('GAME_FINISHED');
       if (l.status === 'playing') throw new BackendError('GAME_IN_PROGRESS');
-      if (db.players.filter((p) => p.lobbyId === l.id).length >= MAX_PLAYERS) throw new BackendError('LOBBY_FULL');
+      const premium = this.premium(db, l.id);
+      if (db.players.filter((p) => p.lobbyId === l.id).length >= maxPlayers(premium)) throw lobbyFullError(premium);
       db.players.push({ lobbyId: l.id, userId: uid, joinedAt: now() });
       this.emit(l.id);
       return l.id;
@@ -625,7 +626,8 @@ export class DevBackend implements Backend {
       const l = this.requireHost(db, lobbyId, uid);
       if (l.status === 'playing' || l.status === 'finished') throw new BackendError('INVALID_STATE');
       const count = db.players.filter((p) => p.lobbyId === lobbyId).length;
-      if (count >= MAX_PLAYERS) throw new BackendError('LOBBY_FULL');
+      const premium = this.premium(db, lobbyId);
+      if (count >= maxPlayers(premium)) throw lobbyFullError(premium);
       const id = uuid();
       const names = ['Test Ada', 'Test Bo', 'Test Cy', 'Test Dee', 'Test Eli', 'Test Fin'];
       const colors = ['#5AC8FA', '#FF7AB6', '#FFB547', '#9C8CFF', '#4DE0B5', '#FF6B5A'];

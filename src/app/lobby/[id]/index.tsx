@@ -10,7 +10,7 @@ import { useToast } from '@/components/Toast';
 import { Avatar, Banner, Button, Card, IconButton, Pill, Row, SectionLabel, T, useAnimValue } from '@/components/ui';
 import { backend, isDevBackend } from '@/lib/backend';
 import { confirm } from '@/lib/confirm';
-import { DIFFICULTY_INFO, MAX_PLAYERS, VENUE_MIX_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
+import { DIFFICULTY_INFO, FREE_MAX_PLAYERS, maxPlayers, PREMIUM_MAX_PLAYERS, VENUE_MIX_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
 import { lastLobby } from '@/lib/lastLobby';
@@ -54,6 +54,9 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
   const isHost = profile?.id === lobby.hostId;
   const [busy, setBusy] = useState<string | null>(null);
   const s = lobby.settings;
+  const max = maxPlayers(lobby.premium);
+  // Can be over the cap when the host's Premium lapsed: those players stay, nobody new gets in.
+  const full = players.length >= max;
 
   const invite = `Join my Drink & Drive? pub golf game! Code: ${lobby.code}\n\nOpen the app → Join with code.`;
 
@@ -160,7 +163,15 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
         />
       )}
 
-      <SectionLabel right={<T variant="small">{players.length} / {MAX_PLAYERS}</T>}>Players</SectionLabel>
+      <SectionLabel
+        right={
+          <T variant="small" color={full ? colors.amber : undefined} testID="player-count">
+            {players.length} / {max}
+          </T>
+        }
+      >
+        Players
+      </SectionLabel>
       <Card padded={false}>
         {players.map((p, i) => (
           <View key={p.userId} style={[styles.player, i > 0 && styles.playerBorder]}>
@@ -192,7 +203,26 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
           </View>
         )}
       </Card>
-      {isHost && isDevBackend(backend) && (
+      {full && (
+        <View style={{ marginTop: space.sm, gap: space.sm }}>
+          <Banner
+            tone="amber"
+            icon="people"
+            title="The lobby is full"
+            body={
+              lobby.premium
+                ? `Premium lobbies have room for ${PREMIUM_MAX_PLAYERS} players.`
+                : isHost
+                  ? `Free lobbies have room for ${FREE_MAX_PLAYERS} players. Get Premium to invite up to ${PREMIUM_MAX_PLAYERS}.`
+                  : `Free lobbies have room for ${FREE_MAX_PLAYERS} players. The host can get Premium for up to ${PREMIUM_MAX_PLAYERS}.`
+            }
+          />
+          {isHost && !lobby.premium && (
+            <Button label="Get Premium" icon="sparkles" variant="secondary" size="sm" onPress={() => router.push('/premium')} style={{ alignSelf: 'flex-start' }} />
+          )}
+        </View>
+      )}
+      {isHost && isDevBackend(backend) && !full && (
         <Button
           label="Add test player (dev mode)"
           icon="person-add-outline"

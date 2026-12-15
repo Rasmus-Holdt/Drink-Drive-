@@ -146,7 +146,7 @@ export default function Home() {
               <T variant="title">
                 {profile?.isPremium ? 'Your whole lobby is upgraded.' : 'One host. Whole lobby upgraded.'}
               </T>
-              <T variant="small">Challenge cards, mulligans, hazards, 18-hole courses and deep stats.</T>
+              <T variant="small">16-player lobbies, challenge cards, mulligans, hazards, 18-hole courses and deep stats.</T>
             </View>
             <Ionicons name="chevron-forward" size={22} color={colors.textMuted} />
           </View>
