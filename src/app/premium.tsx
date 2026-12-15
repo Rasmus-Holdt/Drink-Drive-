@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { Field } from '@/components/Field';
@@ -12,6 +12,7 @@ import { backend } from '@/lib/backend';
 import { config } from '@/lib/config';
 import { DEV_PROMO_CODE } from '@/lib/backend/dev';
 import { billing } from '@/lib/billing';
+import type { PremiumOffer } from '@/lib/billing.native';
 import { FREE_MAX_PLAYERS, PREMIUM_MAX_PLAYERS } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { reloadOpenLobbies } from '@/lib/hooks/useLobby';
@@ -39,6 +40,22 @@ export default function Premium() {
   const [promo, setPromo] = useState('');
   const [busy, setBusy] = useState<'buy' | 'promo' | 'restore' | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
+  // Price and period come from the store (localised), so the button says what it costs.
+  const [offer, setOffer] = useState<PremiumOffer | null>(null);
+  const userId = profile?.id;
+  const active = profile?.isPremium;
+  useEffect(() => {
+    if (!userId || active || config.devMode || !billing.available) return;
+    let alive = true;
+    billing.offer(userId).then(
+      (o) => alive && setOffer(o),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [userId, active]);
+  const priceLabel = offer ? `${offer.price}${offer.period ? ` / ${offer.period}` : ''}` : null;
 
   const requireProfile = () => {
     if (!profile) {
@@ -98,8 +115,6 @@ export default function Premium() {
     }
   };
 
-  const active = profile?.isPremium;
-
   return (
     <Screen
       eyebrow="Drink & Drive? Premium"
@@ -109,7 +124,7 @@ export default function Premium() {
           <Button label="Done" icon="checkmark" onPress={() => router.back()} />
         ) : (
           <Button
-            label={config.devMode ? 'Simulate purchase (dev mode)' : 'Upgrade to Premium'}
+            label={config.devMode ? 'Simulate purchase (dev mode)' : priceLabel ? `Upgrade · ${priceLabel}` : 'Upgrade to Premium'}
             icon="sparkles"
             onPress={buy}
             loading={busy === 'buy'}
@@ -198,7 +213,7 @@ export default function Premium() {
             <>
               <T variant="small" color={colors.textFaint} style={{ marginTop: space.lg }}>
                 {billing.available
-                  ? 'Subscriptions are billed through the App Store or Google Play and can be cancelled anytime in your store settings.'
+                  ? `${offer ? `${offer.price}${offer.period ? ` per ${offer.period}, renewing automatically` : ''}. ` : ''}Subscriptions are billed through the App Store or Google Play and can be cancelled anytime in your store settings.`
                   : PROMO_CODES_ENABLED
                     ? 'Premium is bought in the iOS or Android app. You can still redeem a code here.'
                     : 'In-app purchases are not set up in this build yet.'}
