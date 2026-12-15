@@ -225,7 +225,9 @@ export class SupabaseBackend implements Backend {
   }
 
   subscribeLobby(lobbyId: string, onChange: () => void): () => void {
-    const channel = this.client.channel(`lobby:${lobbyId}`);
+    // Unique topic per subscription: several screens watch the same lobby, and supabase-js hands back
+    // an already-subscribed channel when the topic name is reused.
+    const channel = this.client.channel(`lobby:${lobbyId}:${Math.random().toString(36).slice(2)}`);
     const filters: [string, string][] = [
       ['lobbies', `id=eq.${lobbyId}`],
       ['lobby_players', `lobby_id=eq.${lobbyId}`],
