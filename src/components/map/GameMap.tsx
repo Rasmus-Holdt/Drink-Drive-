@@ -10,7 +10,9 @@ import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from './camera'
 import { DARK_MAP_STYLE } from './darkStyle';
 import { MapFallback } from './MapFallback';
 import { MapHint } from './MapHint';
-import { holeLook, LEG_STYLE, routeLegs, WORLD_VIEW, type HoleLook } from './legs';
+import { holeLook, LEG_CASING, LEG_STYLE, PIN_RING, routeLegs, WORLD_VIEW, type HoleLook } from './legs';
+import { useMapType } from './mapType';
+import { MAP_TOGGLE_SPACE, MapTypeToggle } from './MapTypeToggle';
 import type { GameMapProps } from './types';
 
 // Google Places / Routes content may only be drawn on a Google map, never on Apple Maps. So the map is
@@ -27,6 +29,9 @@ const toCoord = (p: LatLng) => ({ latitude: p.lat, longitude: p.lng });
 
 function NativeGoogleMap({ start, holes, currentHole, height = 260, onSelectHole, emptyLabel }: GameMapProps) {
   const ref = useRef<MapView>(null);
+  // Switching type only changes the tiles: the camera and zoom stay where they are.
+  const [mapType, setMapType] = useMapType();
+  const satellite = mapType === 'satellite';
 
   const points = useMemo(() => [...(start ? [start] : []), ...holes.map((h) => h.venue)], [start, holes]);
   const legs = useMemo(() => routeLegs(start, holes, currentHole), [start, holes, currentHole]);
@@ -68,7 +73,8 @@ function NativeGoogleMap({ start, holes, currentHole, height = 260, onSelectHole
         ref={ref}
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}
-        customMapStyle={DARK_MAP_STYLE}
+        mapType={satellite ? 'hybrid' : 'standard'}
+        customMapStyle={satellite ? [] : DARK_MAP_STYLE}
         userInterfaceStyle="dark"
         showsUserLocation
         showsPointsOfInterests={false}
@@ -83,7 +89,17 @@ function NativeGoogleMap({ start, holes, currentHole, height = 260, onSelectHole
       >
         {legs.map((leg) => (
           <Polyline
+            key={`casing-${leg.number}`}
+            coordinates={leg.path.map(toCoord)}
+            strokeColor={`rgba(7,8,10,${LEG_CASING.opacity})`}
+            strokeWidth={LEG_STYLE[leg.look].width + LEG_CASING.extraWidth}
+            zIndex={0}
+          />
+        ))}
+        {legs.map((leg) => (
+          <Polyline
             key={`leg-${leg.number}`}
+            zIndex={1}
             coordinates={leg.path.map(toCoord)}
             strokeColor={legColor(leg.look)}
             strokeWidth={LEG_STYLE[leg.look].width}
@@ -97,7 +113,8 @@ function NativeGoogleMap({ start, holes, currentHole, height = 260, onSelectHole
           return <HoleMarker key={`hole-${h.number}-${look}`} hole={h} look={look} onPress={() => onSelectHole?.(h.number)} />;
         })}
       </MapView>
-      {holes.length === 0 && <MapHint label={emptyLabel ?? 'Your route appears here'} />}
+      {holes.length === 0 && <MapHint label={emptyLabel ?? 'Your route appears here'} top={MAP_TOGGLE_SPACE} />}
+      <MapTypeToggle value={mapType} onChange={setMapType} />
     </View>
   );
 }
@@ -120,8 +137,10 @@ function StartMarker({ start }: { start: StartArea }) {
   const tracksViewChanges = useSnapshotTracking();
   return (
     <Marker coordinate={toCoord(start)} anchor={{ x: 0.5, y: 0.5 }} title="Start" description={start.label} tracksViewChanges={tracksViewChanges}>
-      <View style={styles.start}>
-        <Text style={styles.startText}>GO</Text>
+      <View style={styles.ring}>
+        <View style={styles.start}>
+          <Text style={styles.startText}>GO</Text>
+        </View>
       </View>
     </Marker>
   );
@@ -145,14 +164,17 @@ function HoleMarker({ hole, look, onPress }: { hole: Hole; look: HoleLook; onPre
       onPress={onPress}
       tracksViewChanges={tracksViewChanges}
     >
-      <View style={[styles.pin, active && styles.pinActive, look === 'done' && styles.pinDone]}>
-        <Text style={[styles.pinText, active && { color: colors.onLime }]}>{hole.number}</Text>
+      <View style={[styles.ring, { borderRadius: 999 }]}>
+        <View style={[styles.pin, active && styles.pinActive, look === 'done' && styles.pinDone]}>
+          <Text style={[styles.pinText, active && { color: colors.onLime }]}>{hole.number}</Text>
+        </View>
       </View>
     </Marker>
   );
 }
 
 const styles = StyleSheet.create({
+  ring: { padding: 2, borderRadius: 10, backgroundColor: PIN_RING },
   wrap: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   pin: {
     width: 30,

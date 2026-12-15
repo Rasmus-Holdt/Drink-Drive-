@@ -11,7 +11,9 @@ import { colors, fonts, radius } from '@/lib/theme';
 import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from './camera';
 import { DARK_MAP_STYLE } from './darkStyle';
 import { htmlOverlay, loadGoogleMaps, onGoogleMapsAuthFailure, type GoogleMapsLibs } from './googleMapsWeb';
-import { holeLook, LEG_STYLE, NEARBY_ZOOM, routeLegs, WORLD_VIEW, type HoleLook, type MapLeg } from './legs';
+import { holeLook, LEG_CASING, LEG_STYLE, NEARBY_ZOOM, PIN_RING, routeLegs, WORLD_VIEW, type HoleLook, type MapLeg } from './legs';
+import { useMapType, type MapType } from './mapType';
+import { MAP_TOGGLE_SPACE, MapTypeToggle } from './MapTypeToggle';
 import { MapFallback } from './MapFallback';
 import { MapHint } from './MapHint';
 import type { GameMapProps } from './types';
@@ -46,6 +48,9 @@ function GoogleMap({
   const [map, setMap] = useState<{ map: google.maps.Map; libs: GoogleMapsLibs } | null>(null);
   const isEmpty = !start && holes.length === 0;
   const known = useKnownPosition(isEmpty);
+  const [mapType, setMapType] = useMapType();
+  // Read once when the map is created; later switches go through the effect below.
+  const initialType = useRef(mapType);
 
   useEffect(() => {
     let alive = true;
@@ -56,7 +61,7 @@ function GoogleMap({
         const m = new libs.Map(container.current, {
           center: WORLD_VIEW.center,
           zoom: WORLD_VIEW.zoom,
-          styles: DARK_MAP_STYLE,
+          ...typeOptions(initialType.current),
           backgroundColor: '#0f1114',
           disableDefaultUI: true,
           zoomControl: true,
@@ -73,6 +78,11 @@ function GoogleMap({
       unsubscribe();
     };
   }, [onFail]);
+
+  // Same map, new tiles: the camera and zoom don't move. The dark style is for the street map only.
+  useEffect(() => {
+    map?.map.setOptions(typeOptions(mapType));
+  }, [map, mapType]);
 
   // Latest tap handler without redrawing the pins whenever the parent re-renders.
   const selectRef = useRef(onSelectHole);
@@ -99,6 +109,18 @@ function GoogleMap({
   useEffect(() => {
     if (!map) return;
     const d = JSON.parse(drawKey) as Drawing;
+    const casings = d.legs.map(
+      (leg) =>
+        new map.libs.Polyline({
+          map: map.map,
+          path: leg.path,
+          clickable: false,
+          zIndex: 0,
+          strokeColor: LEG_CASING.color,
+          strokeOpacity: LEG_CASING.opacity,
+          strokeWeight: LEG_STYLE[leg.look].width + LEG_CASING.extraWidth,
+        }),
+    );
     const lines = d.legs.map((leg) => {
       const s = LEG_STYLE[leg.look];
       return new map.libs.Polyline({
@@ -121,6 +143,7 @@ function GoogleMap({
     ];
     overlays.forEach((o) => o.setMap(map.map));
     return () => {
+      casings.forEach((l) => l.setMap(null));
       lines.forEach((l) => l.setMap(null));
       overlays.forEach((o) => o.setMap(null));
     };
@@ -154,9 +177,15 @@ function GoogleMap({
     <View style={[styles.wrap, { height }]}>
       {/* zIndex 0 keeps Google's own layers inside this box, under the hint. */}
       <div ref={container} style={{ position: 'absolute', inset: 0, zIndex: 0 }} />
-      {holes.length === 0 && <MapHint label={emptyLabel ?? 'Your route appears here'} />}
+      {holes.length === 0 && <MapHint label={emptyLabel ?? 'Your route appears here'} top={MAP_TOGGLE_SPACE} />}
+      {map && <MapTypeToggle value={mapType} onChange={setMapType} />}
     </View>
   );
+}
+
+function typeOptions(type: MapType): google.maps.MapOptions {
+  // 'hybrid' is satellite with street names. Custom styles would tint the labels, so only on the street map.
+  return type === 'satellite' ? { mapTypeId: 'hybrid', styles: null } : { mapTypeId: 'roadmap', styles: DARK_MAP_STYLE };
 }
 
 const PIN_BASE: Partial<CSSStyleDeclaration> = {
@@ -166,7 +195,8 @@ const PIN_BASE: Partial<CSSStyleDeclaration> = {
   alignItems: 'center',
   justifyContent: 'center',
   boxSizing: 'border-box',
-  boxShadow: '0 2px 8px rgba(0, 0, 0, 0.55)',
+  // A dark ring keeps pins readable on bright satellite imagery.
+  boxShadow: `0 0 0 2px ${PIN_RING}, 0 2px 8px rgba(0, 0, 0, 0.55)`,
   userSelect: 'none',
 };
 

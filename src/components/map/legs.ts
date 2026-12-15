@@ -31,6 +31,13 @@ export const LEG_STYLE: Record<HoleLook, { color: string; opacity: number; width
   next: { color: '#C6FF3D', opacity: 0.45, width: 3 },
 };
 
+/**
+ * A darker, wider line drawn under every leg so the route stays readable on bright satellite imagery.
+ * Pins get a dark ring for the same reason.
+ */
+export const LEG_CASING = { color: '#07080A', opacity: 0.8, extraWidth: 4 } as const;
+export const PIN_RING = 'rgba(7,8,10,0.85)';
+
 /** Shown before there is anything to frame: the user's position if we already know it, else the world. */
 export const WORLD_VIEW = { center: { lat: 30, lng: 0 }, zoom: 2 } as const;
 export const NEARBY_ZOOM = 13;

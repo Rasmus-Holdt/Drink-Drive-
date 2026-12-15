@@ -4,9 +4,9 @@ import { colors, radius } from '@/lib/theme';
 import { T } from '../ui';
 
 /** A short note over a map that has no route yet. At the top, clear of Google's logo and terms. */
-export function MapHint({ label }: { label: string }) {
+export function MapHint({ label, top = 12 }: { label: string; top?: number }) {
   return (
-    <View style={styles.wrap} pointerEvents="none">
+    <View style={[styles.wrap, { top }]} pointerEvents="none">
       <View style={styles.pill}>
         <T variant="small" color={colors.text} style={{ textAlign: 'center' }}>
           {label}
@@ -17,7 +17,7 @@ export function MapHint({ label }: { label: string }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 12, right: 12, top: 12, alignItems: 'center' },
+  wrap: { position: 'absolute', left: 12, right: 12, alignItems: 'center' },
   pill: {
     paddingHorizontal: 12,
     paddingVertical: 7,
