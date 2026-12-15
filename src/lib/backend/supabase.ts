@@ -5,8 +5,22 @@ import { AppState, Platform } from 'react-native';
 
 import { billing } from '../billing';
 import { config } from '../config';
-import type { GameSettings, HistoryItem, LatLng, LobbyState, Player, Profile, RouteLeg, ScoreInput, StartArea, Venue } from '../types';
-import { BackendError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
+import type {
+  GameSettings,
+  HistoryItem,
+  LatLng,
+  LobbyState,
+  PlaceSuggestion,
+  Player,
+  Profile,
+  RouteLeg,
+  ScoreInput,
+  StartArea,
+  Venue,
+} from '../types';
+import { suggestionLabel } from '../places';
+import { lobbyChannelTopic } from './realtime';
+import { BackendError, lobbyFullError, type Backend, type BackendErrorCode, type HoleInput, type VenueSearch } from './types';
 
 const KNOWN_CODES: BackendErrorCode[] = [
   'LOBBY_NOT_FOUND',
@@ -35,9 +49,32 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+/** Maps Supabase Auth error codes (AuthApiError.code) to our codes. */
+function authError(e: unknown): BackendError {
+  const code = (e as { code?: string })?.code;
+  switch (code) {
+    case 'otp_expired':
+      return new BackendError('INVALID_OTP');
+    case 'otp_disabled': // signInWithOtp with shouldCreateUser: false and no such user
+    case 'user_not_found':
+    case 'signup_disabled':
+      return new BackendError('NO_ACCOUNT');
+    case 'email_exists':
+      return new BackendError('EMAIL_IN_USE');
+    case 'email_address_invalid':
+    case 'validation_failed':
+      return new BackendError('INVALID_EMAIL');
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return new BackendError('RATE_LIMITED');
+  }
+  return toBackendError(e);
+}
+
 function toBackendError(e: unknown): BackendError {
   if (e instanceof BackendError) return e;
   const msg = (e as { message?: string })?.message ?? '';
+  if (msg.includes('LOBBY_FULL')) return lobbyFullError((e as { hint?: string }).hint !== 'FREE_LIMIT');
   if (msg.includes('MULLIGAN_USED')) return new BackendError('INVALID_STATE', 'Mulligan already used this game.');
   const code = KNOWN_CODES.find((c) => msg.includes(c));
   if (code) return new BackendError(code);
@@ -78,7 +115,7 @@ export class SupabaseBackend implements Backend {
     if (error) {
       if (error instanceof FunctionsHttpError) {
         const payload = await error.context.json().catch(() => ({}));
-        throw toBackendError({ message: payload?.error ?? 'MAPS_UNAVAILABLE' });
+        throw toBackendError({ message: payload?.error ?? (fn === 'places' || fn === 'walking-route' ? 'MAPS_UNAVAILABLE' : 'UNKNOWN') });
       }
       throw toBackendError(error);
     }
@@ -182,13 +219,50 @@ export class SupabaseBackend implements Backend {
   }
 
   async linkEmail(email: string): Promise<void> {
-    // Converts the anonymous account into a permanent one once the email is confirmed.
-    const { error } = await this.client.auth.updateUser({ email });
-    if (error) throw toBackendError(error);
+    // Converts the anonymous account into a permanent one once the email is confirmed. Supabase
+    // sends the "Change email address" template; it must show {{ .Token }} (see README).
+    const { error } = await this.client.auth.updateUser({ email: email.trim().toLowerCase() });
+    if (error) throw authError(error);
+  }
+
+  async confirmLinkEmail(email: string, code: string): Promise<Profile> {
+    const { error } = await this.client.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: code.trim(),
+      type: 'email_change',
+    });
+    if (error) throw authError(error);
+    await this.client.auth.refreshSession();
+    const profile = await this.getProfile();
+    if (!profile) throw new BackendError('UNKNOWN');
+    return profile;
+  }
+
+  async sendLoginCode(email: string): Promise<void> {
+    // "Magic Link" template; it must show {{ .Token }} so the user gets a code, not only a link.
+    const { error } = await this.client.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: false },
+    });
+    if (error) throw authError(error);
+  }
+
+  async verifyLoginCode(email: string, code: string): Promise<Profile> {
+    const { error } = await this.client.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
+    if (error) throw authError(error);
+    const profile = await this.getProfile();
+    if (!profile) throw new BackendError('UNKNOWN');
+    return profile;
   }
 
   async signOut(): Promise<void> {
     await this.client.auth.signOut();
+  }
+
+  async deleteAccount(): Promise<void> {
+    await this.invoke('delete-account', { confirm: 'DELETE' });
+    // The user no longer exists server-side; just drop the local session.
+    await this.client.auth.signOut({ scope: 'local' });
   }
 
   onAuthChange(cb: () => void): () => void {
@@ -225,9 +299,7 @@ export class SupabaseBackend implements Backend {
   }
 
   subscribeLobby(lobbyId: string, onChange: () => void): () => void {
-    // Unique topic per subscription: several screens watch the same lobby, and supabase-js hands back
-    // an already-subscribed channel when the topic name is reused.
-    const channel = this.client.channel(`lobby:${lobbyId}:${Math.random().toString(36).slice(2)}`);
+    const channel = this.client.channel(lobbyChannelTopic(lobbyId));
     const filters: [string, string][] = [
       ['lobbies', `id=eq.${lobbyId}`],
       ['lobby_players', `lobby_id=eq.${lobbyId}`],
@@ -242,7 +314,7 @@ export class SupabaseBackend implements Backend {
       if (status === 'SUBSCRIBED') onChange();
     });
     return () => {
-      this.client.removeChannel(channel);
+      void this.client.removeChannel(channel);
     };
   }
 
@@ -295,6 +367,21 @@ export class SupabaseBackend implements Backend {
   async searchStartArea(query: string, near?: LatLng): Promise<StartArea[]> {
     const data = await this.invoke<{ areas: StartArea[] }>('places', { action: 'text', query, ...near });
     return data.areas;
+  }
+
+  async suggestStartAreas(input: string, sessionToken: string, near?: LatLng): Promise<PlaceSuggestion[]> {
+    const data = await this.invoke<{ suggestions: PlaceSuggestion[] }>('places', {
+      action: 'autocomplete',
+      input,
+      sessionToken,
+      ...near,
+    });
+    return data.suggestions;
+  }
+
+  async locateSuggestion(suggestion: PlaceSuggestion, sessionToken: string): Promise<StartArea> {
+    const { lat, lng } = await this.invoke<LatLng>('places', { action: 'locate', placeId: suggestion.placeId, sessionToken });
+    return { lat, lng, label: suggestionLabel(suggestion) };
   }
 
   async walkingRoute(points: LatLng[]): Promise<RouteLeg[]> {

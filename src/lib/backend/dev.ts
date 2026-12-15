@@ -11,7 +11,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
-import { DEFAULT_SETTINGS, DIFFICULTY_INFO, MAX_PLAYERS, sanitizeSettings } from '../game/rules';
+import { DEFAULT_SETTINGS, DIFFICULTY_INFO, maxPlayers, sanitizeSettings } from '../game/rules';
 import { estimateLeg, haversine } from '../game/route';
 import { hashString, mulberry32 } from '../game/random';
 import type {
@@ -21,6 +21,7 @@ import type {
   LatLng,
   LobbyState,
   LobbyStatus,
+  PlaceSuggestion,
   Profile,
   RouteLeg,
   Score,
@@ -29,12 +30,14 @@ import type {
   Venue,
 } from '../types';
 import { computeStandings } from '../game/scoring';
-import { BackendError, type Backend, type HoleInput, type VenueSearch } from './types';
+import { BackendError, lobbyFullError, type Backend, type HoleInput, type VenueSearch } from './types';
 
 const DB_KEY = 'dd-dev-db-v1';
 const SESSION_KEY = 'dd-dev-session-v1';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const DEV_PROMO_CODE = 'DEVPREMIUM';
+/** Dev mode sends no email: this is the one-time code for every sign-in / confirmation. */
+export const DEV_EMAIL_CODE = '123456';
 
 interface DevProfile {
   id: string;
@@ -43,6 +46,8 @@ interface DevProfile {
   /** Data URI of the profile picture (dev mode keeps it on the device). */
   avatarUrl?: string | null;
   isPremium: boolean;
+  /** Set once a guest confirms an email (dev-mode simulation of Supabase Auth). */
+  email?: string | null;
 }
 
 interface DevLobby {
@@ -235,7 +240,7 @@ export class DevBackend implements Backend {
     const db = await loadDb();
     const p = db.profiles[id];
     if (!p) return null;
-    return { ...p, avatarUrl: p.avatarUrl ?? null, email: null, isAnonymous: true };
+    return { ...p, avatarUrl: p.avatarUrl ?? null, email: p.email ?? null, isAnonymous: !p.email };
   }
 
   async signIn(displayName: string, avatarColor: string): Promise<Profile> {
@@ -276,13 +281,83 @@ export class DevBackend implements Backend {
     return (await this.getProfile())!;
   }
 
-  async linkEmail(): Promise<void> {
-    throw new BackendError('UNKNOWN', 'Email accounts need the Supabase backend (not available in dev mode).');
+  // Email sign-in is simulated on this device: no email is sent and the code is DEV_EMAIL_CODE.
+  private static normalizeEmail(email: string) {
+    const e = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(e)) throw new BackendError('INVALID_EMAIL');
+    return e;
+  }
+
+  private static checkCode(code: string) {
+    if (code.trim() !== DEV_EMAIL_CODE) throw new BackendError('INVALID_OTP');
+  }
+
+  async linkEmail(email: string): Promise<void> {
+    const e = DevBackend.normalizeEmail(email);
+    const db = await loadDb();
+    const uid = await getSessionUser();
+    if (Object.values(db.profiles).some((p) => p.email === e && p.id !== uid)) throw new BackendError('EMAIL_IN_USE');
+  }
+
+  async confirmLinkEmail(email: string, code: string): Promise<Profile> {
+    const e = DevBackend.normalizeEmail(email);
+    DevBackend.checkCode(code);
+    await this.tx((db, uid) => {
+      if (Object.values(db.profiles).some((p) => p.email === e && p.id !== uid)) throw new BackendError('EMAIL_IN_USE');
+      db.profiles[uid].email = e;
+    });
+    return (await this.getProfile())!;
+  }
+
+  async sendLoginCode(email: string): Promise<void> {
+    const e = DevBackend.normalizeEmail(email);
+    const db = await loadDb();
+    if (!Object.values(db.profiles).some((p) => p.email === e)) throw new BackendError('NO_ACCOUNT');
+  }
+
+  async verifyLoginCode(email: string, code: string): Promise<Profile> {
+    const e = DevBackend.normalizeEmail(email);
+    DevBackend.checkCode(code);
+    const db = await loadDb();
+    const p = Object.values(db.profiles).find((x) => x.email === e);
+    if (!p) throw new BackendError('NO_ACCOUNT');
+    await setSessionUser(p.id);
+    this.authListeners.forEach((l) => l());
+    return (await this.getProfile())!;
   }
 
   async signOut(): Promise<void> {
     await setSessionUser(null);
     this.authListeners.forEach((l) => l());
+  }
+
+  async deleteAccount(): Promise<void> {
+    // Mirrors the server: hosted lobbies go to the longest-standing other player (or are deleted
+    // if nobody else is in them); the player's own rows go; scores they typed for others stay.
+    await this.tx((db, uid) => {
+      for (const l of Object.values(db.lobbies).filter((x) => x.hostId === uid)) {
+        const successor = db.players
+          .filter((p) => p.lobbyId === l.id && p.userId !== uid)
+          .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0];
+        if (!successor) {
+          delete db.lobbies[l.id];
+          delete db.holes[l.id];
+          db.players = db.players.filter((p) => p.lobbyId !== l.id);
+          db.scores = db.scores.filter((s) => s.lobbyId !== l.id);
+          db.bans = (db.bans ?? []).filter((b) => b.lobbyId !== l.id);
+        } else {
+          l.hostId = successor.userId;
+          if (l.status === 'waiting' || l.status === 'routing') l.settings = sanitizeSettings(l.settings, this.premium(db, l.id));
+        }
+        this.emit(l.id);
+      }
+      for (const p of db.players.filter((x) => x.userId === uid)) this.emit(p.lobbyId);
+      db.players = db.players.filter((p) => p.userId !== uid);
+      db.scores = db.scores.filter((s) => s.userId !== uid).map((s) => (s.enteredBy === uid ? { ...s, enteredBy: null } : s));
+      db.bans = (db.bans ?? []).filter((b) => b.userId !== uid);
+      delete db.profiles[uid];
+    });
+    await this.signOut();
   }
 
   onAuthChange(cb: Listener): () => void {
@@ -323,7 +398,8 @@ export class DevBackend implements Backend {
       if (db.bans?.some((b) => b.lobbyId === l.id && b.userId === uid)) throw new BackendError('BANNED');
       if (l.status === 'finished') throw new BackendError('GAME_FINISHED');
       if (l.status === 'playing') throw new BackendError('GAME_IN_PROGRESS');
-      if (db.players.filter((p) => p.lobbyId === l.id).length >= MAX_PLAYERS) throw new BackendError('LOBBY_FULL');
+      const premium = this.premium(db, l.id);
+      if (db.players.filter((p) => p.lobbyId === l.id).length >= maxPlayers(premium)) throw lobbyFullError(premium);
       db.players.push({ lobbyId: l.id, userId: uid, joinedAt: now() });
       this.emit(l.id);
       return l.id;
@@ -578,6 +654,23 @@ export class DevBackend implements Backend {
     return near ? [...list].sort((a, b) => haversine(near, a) - haversine(near, b)) : list;
   }
 
+  async suggestStartAreas(input: string, _sessionToken: string, near?: LatLng): Promise<PlaceSuggestion[]> {
+    await new Promise((r) => setTimeout(r, 120));
+    const q = input.trim().toLowerCase();
+    const list = SAMPLE_AREAS.map((a, i) => ({ a, i })).filter(({ a }) => a.label.toLowerCase().includes(q));
+    if (near) list.sort((x, y) => haversine(near, x.a) - haversine(near, y.a));
+    return list.map(({ a, i }) => {
+      const [main, rest] = a.label.split(' · ');
+      return { placeId: `sample-area-${i}`, mainText: main, secondaryText: rest ?? '' };
+    });
+  }
+
+  async locateSuggestion(suggestion: PlaceSuggestion): Promise<StartArea> {
+    const area = SAMPLE_AREAS[Number(suggestion.placeId.replace('sample-area-', ''))];
+    if (!area) throw new BackendError('MAPS_UNAVAILABLE');
+    return area;
+  }
+
   async walkingRoute(points: LatLng[]): Promise<RouteLeg[]> {
     return points.slice(1).map((p, i) => estimateLeg(points[i], p));
   }
@@ -607,7 +700,8 @@ export class DevBackend implements Backend {
       const l = this.requireHost(db, lobbyId, uid);
       if (l.status === 'playing' || l.status === 'finished') throw new BackendError('INVALID_STATE');
       const count = db.players.filter((p) => p.lobbyId === lobbyId).length;
-      if (count >= MAX_PLAYERS) throw new BackendError('LOBBY_FULL');
+      const premium = this.premium(db, lobbyId);
+      if (count >= maxPlayers(premium)) throw lobbyFullError(premium);
       const id = uuid();
       const names = ['Test Ada', 'Test Bo', 'Test Cy', 'Test Dee', 'Test Eli', 'Test Fin'];
       const colors = ['#5AC8FA', '#FF7AB6', '#FFB547', '#9C8CFF', '#4DE0B5', '#FF6B5A'];

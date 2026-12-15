@@ -3,7 +3,20 @@ import type { Difficulty, GameSettings, WalkRadius, VenueMix } from '../types';
 export const FREE_MAX_HOLES = 9;
 export const PREMIUM_MAX_HOLES = 18;
 export const MIN_HOLES = 3;
-export const MAX_PLAYERS = 16;
+export const FREE_MAX_PLAYERS = 4;
+export const PREMIUM_MAX_PLAYERS = 16;
+
+/**
+ * How many players a lobby takes: more when the host has Premium. Checked when someone joins (see
+ * `lobby_max_players()` in the database), so players already in a lobby stay if Premium lapses.
+ */
+export const maxPlayers = (premium: boolean) => (premium ? PREMIUM_MAX_PLAYERS : FREE_MAX_PLAYERS);
+
+export const MIN_RATING_OPTIONS = [0, 3.5, 4, 4.5] as const;
+/** New lobbies skip venues rated below this. Mirrored by default_settings() in the database. */
+export const DEFAULT_MIN_RATING = 3.5;
+/** Venues also need this many Google reviews (see supabase/functions/places/venues.ts). */
+export const MIN_VENUE_REVIEWS = 10;
 
 export const DEFAULT_SETTINGS: GameSettings = {
   holes: 6,
@@ -11,7 +24,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   start: null,
   walkRadius: 'standard',
   venueMix: 'mixed',
-  minRating: 0,
+  minRating: DEFAULT_MIN_RATING,
   options: {
     scoreCap: true,
     challenges: false,
@@ -65,8 +78,6 @@ export const VENUE_MIX_INFO: Record<VenueMix, { label: string; detail: string }>
   alcohol_free: { label: 'Alcohol-free', detail: 'Cafés & coffee shops only' },
 };
 
-export const MIN_RATING_OPTIONS = [0, 3.5, 4, 4.5] as const;
-
 /**
  * Removes Premium-only settings when the host does not have Premium.
  * The server applies the same rules (see `update_settings` in the migration).
@@ -78,7 +89,7 @@ export function sanitizeSettings(settings: GameSettings, premium: boolean): Game
   return {
     ...settings,
     holes,
-    minRating: MIN_RATING_OPTIONS.includes(settings.minRating as never) ? settings.minRating : 0,
+    minRating: MIN_RATING_OPTIONS.includes(settings.minRating as never) ? settings.minRating : DEFAULT_MIN_RATING,
     options: {
       scoreCap: settings.options.scoreCap,
       challenges: premium && settings.options.challenges,

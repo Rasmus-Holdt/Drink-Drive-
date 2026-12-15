@@ -12,6 +12,13 @@ export interface StartArea extends LatLng {
   label: string;
 }
 
+/** A place suggested while typing a starting point (Google Places Autocomplete). No coordinates yet. */
+export interface PlaceSuggestion {
+  placeId: string;
+  mainText: string;
+  secondaryText: string;
+}
+
 export interface GameOptions {
   /** Free: cap a hole's score so one bad hole doesn't ruin the round. */
   scoreCap: boolean;
@@ -108,7 +115,8 @@ export interface Score {
   penalties: number;
   mulligan: boolean;
   challengeDone: boolean | null;
-  enteredBy: string;
+  /** Who typed the score in; null if that account has since been deleted. */
+  enteredBy: string | null;
   updatedAt: string;
 }
 

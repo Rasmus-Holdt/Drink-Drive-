@@ -5,15 +5,18 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { LobbyGate } from '@/components/LobbyGate';
+import { GoogleMapsAttribution } from '@/components/map/GoogleMapsAttribution';
 import { Screen } from '@/components/Screen';
 import { useToast } from '@/components/Toast';
 import { Avatar, Banner, Button, Card, IconButton, Pill, Row, SectionLabel, T, useAnimValue } from '@/components/ui';
 import { backend, isDevBackend } from '@/lib/backend';
 import { confirm } from '@/lib/confirm';
-import { DIFFICULTY_INFO, MAX_PLAYERS, VENUE_MIX_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
+import { DIFFICULTY_INFO, FREE_MAX_PLAYERS, maxPlayers, PREMIUM_MAX_PLAYERS, VENUE_MIX_INFO, WALK_RADIUS_INFO } from '@/lib/game/rules';
 import { useSession } from '@/lib/hooks/session';
 import { useLobby } from '@/lib/hooks/useLobby';
+import { inviteMessage } from '@/lib/invite';
 import { lastLobby } from '@/lib/lastLobby';
+import { isGoogleStart } from '@/lib/places';
 import { colors, fonts, space } from '@/lib/theme';
 import type { LobbyState } from '@/lib/types';
 
@@ -54,8 +57,11 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
   const isHost = profile?.id === lobby.hostId;
   const [busy, setBusy] = useState<string | null>(null);
   const s = lobby.settings;
+  const max = maxPlayers(lobby.premium);
+  // Can be over the cap when the host's Premium lapsed: those players stay, nobody new gets in.
+  const full = players.length >= max;
 
-  const invite = `Join my Drink & Drive? pub golf game! Code: ${lobby.code}\n\nOpen the app → Join with code.`;
+  const invite = inviteMessage(lobby.code);
 
   const copy = async () => {
     await Clipboard.setStringAsync(lobby.code);
@@ -160,7 +166,15 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
         />
       )}
 
-      <SectionLabel right={<T variant="small">{players.length} / {MAX_PLAYERS}</T>}>Players</SectionLabel>
+      <SectionLabel
+        right={
+          <T variant="small" color={full ? colors.amber : undefined} testID="player-count">
+            {players.length} / {max}
+          </T>
+        }
+      >
+        Players
+      </SectionLabel>
       <Card padded={false}>
         {players.map((p, i) => (
           <View key={p.userId} style={[styles.player, i > 0 && styles.playerBorder]}>
@@ -192,7 +206,26 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
           </View>
         )}
       </Card>
-      {isHost && isDevBackend(backend) && (
+      {full && (
+        <View style={{ marginTop: space.sm, gap: space.sm }}>
+          <Banner
+            tone="amber"
+            icon="people"
+            title="The lobby is full"
+            body={
+              lobby.premium
+                ? `Premium lobbies have room for ${PREMIUM_MAX_PLAYERS} players.`
+                : isHost
+                  ? `Free lobbies have room for ${FREE_MAX_PLAYERS} players. Get Premium to invite up to ${PREMIUM_MAX_PLAYERS}.`
+                  : `Free lobbies have room for ${FREE_MAX_PLAYERS} players. The host can get Premium for up to ${PREMIUM_MAX_PLAYERS}.`
+            }
+          />
+          {isHost && !lobby.premium && (
+            <Button label="Get Premium" icon="sparkles" variant="secondary" size="sm" onPress={() => router.push('/premium')} style={{ alignSelf: 'flex-start' }} />
+          )}
+        </View>
+      )}
+      {isHost && isDevBackend(backend) && !full && (
         <Button
           label="Add test player (dev mode)"
           icon="person-add-outline"
@@ -229,6 +262,9 @@ function LobbyRoom({ state, onChanged }: { state: LobbyState; onChanged: () => v
           muted={lobby.status !== 'routing'}
           last
         />
+        {(isGoogleStart(s.start) || holes.some((h) => h.venue.source === 'google')) && (
+          <GoogleMapsAttribution style={{ marginTop: space.sm }} />
+        )}
         {(s.options.challenges || s.options.mulligans || s.options.hazards) && (
           <Row gap={6} style={{ marginTop: space.md, flexWrap: 'wrap' }}>
             {s.options.challenges && <Pill label="Challenges" tone="lime" icon="flash" />}

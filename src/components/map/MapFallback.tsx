@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Defs, G, Line, Pattern, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 
-import { decodePolyline } from '@/lib/game/route';
 import { colors, fonts, radius } from '@/lib/theme';
 import type { LatLng } from '@/lib/types';
 import { T } from '../ui';
+import { GoogleMapsAttribution } from './GoogleMapsAttribution';
+import { routeLegs } from './legs';
 import type { GameMapProps } from './types';
 
 /**
@@ -16,15 +17,7 @@ export function MapFallback({ start, holes, currentHole, height = 260, onSelectH
   const [width, setWidth] = useState(0);
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
 
-  const legs = useMemo(
-    () =>
-      holes.map((h, i) => {
-        const prev: LatLng | null = i === 0 ? start : holes[i - 1].venue;
-        const path = h.leg?.polyline ? decodePolyline(h.leg.polyline) : prev ? [prev, h.venue] : [h.venue];
-        return { number: h.number, path, estimate: !h.leg?.polyline };
-      }),
-    [start, holes],
-  );
+  const legs = useMemo(() => routeLegs(start, holes, currentHole), [start, holes, currentHole]);
 
   const project = useMemo(() => {
     const all: LatLng[] = [...(start ? [start] : []), ...legs.flatMap((l) => l.path)];
@@ -62,8 +55,8 @@ export function MapFallback({ start, holes, currentHole, height = 260, onSelectH
           <Rect x={0} y={0} width={width} height={height} fill="url(#grid)" />
           {project &&
             legs.map((leg) => {
-              const active = currentHole === leg.number;
-              const done = currentHole !== undefined && leg.number < currentHole;
+              const active = leg.look === 'active';
+              const done = leg.look === 'done';
               return (
                 <Polyline
                   key={`leg-${leg.number}`}
@@ -148,6 +141,11 @@ export function MapFallback({ start, holes, currentHole, height = 260, onSelectH
           </T>
         </View>
       )}
+      {holes.some((h) => h.venue.source === 'google' || h.leg?.source === 'google') && (
+        <View style={styles.attribution} pointerEvents="none">
+          <GoogleMapsAttribution />
+        </View>
+      )}
       <View style={styles.tag} pointerEvents="none">
         <T style={{ fontFamily: fonts.bodyBold, fontSize: 10, letterSpacing: 0.8 }} color={colors.textMuted}>
           ROUTE SCHEMATIC
@@ -166,6 +164,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#0D0F12',
   },
   empty: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  attribution: {
+    position: 'absolute',
+    right: 10,
+    bottom: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: 'rgba(7,8,10,0.8)',
+  },
   tag: {
     position: 'absolute',
     right: 10,

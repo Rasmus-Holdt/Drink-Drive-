@@ -63,7 +63,9 @@ const config: ExpoConfig = {
     ],
   ],
   extra: {
-    nativeGoogleMaps: Boolean(iosMapsKey || androidMapsKey),
+    // Per platform: without its key a platform shows the route schematic (never Apple Maps).
+    googleMapsIos: Boolean(iosMapsKey),
+    googleMapsAndroid: Boolean(androidMapsKey),
   },
   experiments: { typedRoutes: true, reactCompiler: true },
 };

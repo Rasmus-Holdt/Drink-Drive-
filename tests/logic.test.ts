@@ -3,6 +3,11 @@ import { planRoute, haversine, decodePolyline } from '../src/lib/game/route';
 import { computeStandings, netScore } from '../src/lib/game/scoring';
 import { DEFAULT_SETTINGS } from '../src/lib/game/rules';
 import { computeAwards } from '../src/lib/game/awards';
+import { cameraFocus, coordsKey, isSinglePlace, parseCoordsKey } from '../src/components/map/camera';
+import { holeLook, routeLegs } from '../src/components/map/legs';
+import { DEFAULT_MIN_RATING, MIN_VENUE_REVIEWS, sanitizeSettings } from '../src/lib/game/rules';
+import * as places from '../supabase/functions/places/venues';
+import type { LatLng } from '../src/lib/types';
 let fail = 0; const ok = (c: boolean, m: string) => { console.log(c ? 'ok  ' : 'FAIL', m); if (!c) fail++; };
 for (const d of ['easy','medium','hard'] as const) for (const n of [3,6,9,18]) {
   for (let s = 0; s < 50; s++) {
@@ -54,4 +59,32 @@ ok(won('clutch')==='a', 'clutch = best unique score on the last hole');
 ok(won('comeback')==='a', 'comeback = biggest climb after halfway');
 ok(won('wooden_spoon')==='c', 'wooden spoon = clear last place');
 ok(computeAwards([P('a')], h4, [S(1,'a',3)], awSettings).length===0, 'no trophies in a solo game');
+// map camera
+const same = (a:LatLng[], b:LatLng[]) => coordsKey(a)===coordsKey(b);
+ok(same(cameraFocus(start, h4, 1), [start, h4[0].venue]), 'camera frames start → hole 1 on the first hole');
+ok(same(cameraFocus(start, h4, 3), [h4[1].venue, h4[2].venue]), 'camera frames the leg into the current hole');
+ok(same(cameraFocus(start, h4), [start, ...h4.map(h=>h.venue)]), 'camera frames the whole route outside a round');
+ok(same(cameraFocus(start, h4, 5), [start, ...h4.map(h=>h.venue)]), 'camera frames the whole route after the last hole');
+ok(same(cameraFocus(null, h4, 1), [h4[0].venue]), 'no start: camera frames hole 1 alone');
+const refetched = JSON.parse(JSON.stringify(h4));
+ok(refetched[0]!==h4[0] && coordsKey(cameraFocus(start, refetched, 2))===coordsKey(cameraFocus(start, h4, 2)), 'refetched lobby with equal coordinates keeps the camera key');
+ok(same(parseCoordsKey(coordsKey([start, venues[3]])), [start, venues[3]]), 'camera key round-trips');
+ok(isSinglePlace([start]) && isSinglePlace([start, {...start}]) && !isSinglePlace([start, venues[0]]), 'single place detected');
+// map legs (shared by the phone, web and schematic maps)
+const legs = routeLegs(start, h4, 2);
+ok(legs.length===4 && legs[0].path[0]===start && legs[1].path[0]===h4[0].venue && legs.every(l=>l.estimate), 'legs run start → hole 1 → hole 2 …, straight when there is no walking polyline');
+ok(legs.map(l=>l.look).join()==='done,active,next,next' && holeLook(1)==='next', 'current hole stands out, finished holes fade');
+const walked = routeLegs(start, [{...h4[0], leg:{distanceMeters:1, durationSeconds:1, polyline:'_p~iF~ps|U_ulLnnqC', source:'google' as const}}]);
+ok(!walked[0].estimate && walked[0].path.length===2 && walked[0].path[1].lat===40.7, 'walking polyline is decoded for the map');
+// venue quality (places Edge Function)
+const at = { latitude: 55.33, longitude: 8.76 };
+const good = (p: places.RatedPlace, min = places.minRatingFrom(undefined)) => places.isGoodVenue(p, min);
+ok(!good({ location: at, rating: 5, userRatingCount: 1 }), 'a five-star stall with one review is not a hole');
+ok(good({ location: at, rating: 4.2, userRatingCount: 120 }), 'a well-reviewed bar is a hole');
+ok(!good({ location: at, rating: 3.4, userRatingCount: 300 }), 'default minimum rating is 3.5');
+ok(good({ location: at, rating: 3.0, userRatingCount: 50 }, places.minRatingFrom(0)), '"Any" rating still needs enough reviews, but no minimum rating');
+ok(!good({ location: at, rating: 4.5, userRatingCount: 80, businessStatus: 'CLOSED_TEMPORARILY' }), 'closed venues are skipped');
+ok(!places.VENUE_TYPES.mixed.some((t) => t.includes('restaurant')) && places.VENUE_TYPES.alcohol_free.every((t) => !places.VENUE_TYPES.bars.includes(t)), 'no restaurants in Mixed; no bars in Alcohol-free');
+ok(places.DEFAULT_MIN_RATING === DEFAULT_MIN_RATING && places.MIN_REVIEWS === MIN_VENUE_REVIEWS && DEFAULT_SETTINGS.minRating === 3.5, 'app and places function agree on the defaults');
+ok(sanitizeSettings({ ...DEFAULT_SETTINGS, minRating: 2 }, false).minRating === 3.5 && sanitizeSettings({ ...DEFAULT_SETTINGS, minRating: 0 }, false).minRating === 0, 'invalid rating falls back to 3.5; "Any" is kept');
 process.exit(fail?1:0);
