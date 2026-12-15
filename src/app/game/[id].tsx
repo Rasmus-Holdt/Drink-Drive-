@@ -94,31 +94,37 @@ function Game({ state, reload }: { state: LobbyState; reload: () => void }) {
     }
   }, [lobby.currentHole, profile?.id, toast]);
 
-  // Announce scores as they land: birdies and better get a celebration, the rest a toast.
+  // Announce scores as they land. Your own birdie or better fills the screen; someone else's is a
+  // banner that doesn't block taps; anything else is a toast. A hole is only celebrated when the
+  // player's result for it beats the best seen so far, so re-tapping a score or ticking a hazard
+  // doesn't set it off again.
   const seen = useRef<Map<string, string> | null>(null);
+  const best = useRef(new Map<string, number>());
   useEffect(() => {
-    const map = new Map(scores.map((s) => [`${s.holeNumber}:${s.userId}`, s.updatedAt]));
+    const sig = (s: (typeof scores)[number]) => `${s.strokes}:${s.penalties}:${s.mulligan}:${s.challengeDone}`;
+    const map = new Map(scores.map((s) => [`${s.holeNumber}:${s.userId}`, sig(s)]));
     const celebrations: CelebrationEvent[] = [];
-    if (seen.current) {
-      for (const s of scores) {
-        const key = `${s.holeNumber}:${s.userId}`;
-        if (seen.current.get(key) === s.updatedAt) continue;
-        const p = players.find((x) => x.userId === s.userId);
-        const hole = holes.find((h) => h.number === s.holeNumber);
-        if (!p || !hole) continue;
-        const r = netScore(s, hole, settings);
-        // Birdie or better gets the full-screen treatment, for everyone (you included).
-        if (celebrationFor(r.toPar)) {
-          const ev = { key: `${key}:${s.updatedAt}`, player: p, toPar: r.toPar, hole: hole.number, isMe: p.userId === profile?.id };
-          celebrations.push(ev);
-          continue;
-        }
-        if (s.enteredBy !== profile?.id) {
-          toast(`${p.userId === profile?.id ? 'Host scored you' : p.displayName}: ${scoreName(r.toPar, s.strokes)} on ${hole.number}`, {
-            icon: 'golf',
-            tone: r.toPar < 0 ? 'success' : 'default',
-          });
-        }
+    for (const s of scores) {
+      const key = `${s.holeNumber}:${s.userId}`;
+      const p = players.find((x) => x.userId === s.userId);
+      const hole = holes.find((h) => h.number === s.holeNumber);
+      if (!p || !hole) continue;
+      const r = netScore(s, hole, settings);
+      const before = best.current.get(key);
+      if (before === undefined || r.toPar < before) best.current.set(key, r.toPar);
+      if (!seen.current || seen.current.get(key) === sig(s)) continue;
+      const isMe = p.userId === profile?.id;
+      const party = celebrationFor(r.toPar);
+      if (party && (before === undefined || r.toPar < before)) {
+        if (isMe) celebrations.push({ key: `${key}:${r.toPar}`, player: p, toPar: r.toPar, hole: hole.number, isMe });
+        else toast(`${party.title} ${party.line(p.displayName, false)}`, { icon: 'sparkles', tone: 'success' });
+        continue;
+      }
+      if (s.enteredBy !== profile?.id) {
+        toast(`${isMe ? 'Host scored you' : p.displayName}: ${scoreName(r.toPar, s.strokes)} on ${hole.number}`, {
+          icon: 'golf',
+          tone: r.toPar < 0 ? 'success' : 'default',
+        });
       }
     }
     seen.current = map;
